@@ -32,14 +32,14 @@ public class ScaleFromCheckTests
         var cache = new CachedSystemPolicy(scopes, TimeProvider.System, PolicyEnvironmentDefaults.Empty,
             new LocaleRegistry(scopes, TimeProvider.System, NullLogger<LocaleRegistry>.Instance), NullLogger<CachedSystemPolicy>.Instance);
         var locale = new RequestLocale(new ZhTw(), cache);
-        var check = new ScaleFromCheck(new ScaleFromResolver(null!, null!, locale), null!, locale, BuiltinMessageCatalog.Instance);
+        var check = new ScaleFromCheck(new ScaleFromResolver(null!, null!), null!, null!, locale, BuiltinMessageCatalog.Instance);
         var module = new Module { Id = 1, Key = "m", Blocks = [new Block { Fields = [Places, Qty] }] };
         var values = new Dictionary<string, JsonElement?>
         {
             [Places.Key] = JsonSerializer.SerializeToElement(0), [Qty.Key] = JsonSerializer.SerializeToElement(1.5m)
         };
         var errors = new Dictionary<string, string[]>();
-        await check.AddErrorsAsync(module, values, null, null, mirrored, errors, CancellationToken.None);
+        await check.AddErrorsAsync(module, values, null, DynamicModules.Application.Dynamic.ReportService.TaskReportSource.Permissions, null, mirrored, errors, CancellationToken.None);
         return errors;
     }
 

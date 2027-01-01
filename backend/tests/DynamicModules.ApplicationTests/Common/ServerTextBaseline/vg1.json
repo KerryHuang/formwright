@@ -40,5 +40,17 @@
     "en-US": "Automation \"{0}\" cannot run: some data is not set; contact your administrator",
     "th": "การทำงานอัตโนมัติ \"{0}\" ทำงานไม่ได้: มีข้อมูลที่ยังไม่ได้ตั้งค่า กรุณาติดต่อผู้ดูแลระบบ",
     "vi": "Không thể chạy tự động hóa \"{0}\": có dữ liệu chưa được thiết lập, hãy liên hệ quản trị viên"
+  },
+  "LookupNotCandidateHidden": {
+    "zh-TW": "目前的值不在 {0} 可選的範圍內",
+    "en-US": "The current value is not an allowed choice for {0}",
+    "th": "ค่าปัจจุบันไม่อยู่ในตัวเลือกของ {0}",
+    "vi": "Giá trị hiện tại không nằm trong các lựa chọn của {0}"
+  },
+  "ScaleSourceNarrowedHidden": {
+    "zh-TW": "已有明細超過 {0} 位小數，請聯絡系統管理員",
+    "en-US": "Some lines have more than {0} decimal places; contact your system administrator",
+    "th": "บางรายการมีทศนิยมเกิน {0} ตำแหน่ง โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Có dòng chi tiết vượt quá {0} chữ số thập phân, hãy liên hệ quản trị viên"
   }
 }

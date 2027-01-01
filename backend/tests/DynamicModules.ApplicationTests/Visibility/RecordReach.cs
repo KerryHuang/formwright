@@ -18,13 +18,16 @@ internal sealed class RecordReach(IEnumerable<Assembly> assemblies)
     private readonly List<Type> _types = assemblies.SelectMany(a => a.GetTypes())
         .Where(t => t is { IsClass: true, IsAbstract: false } && !typeof(Delegate).IsAssignableFrom(t)).ToList();
 
-    /// <summary>走到就停的型別 → 理由。安全邊界另由測試檢查公開成員不回傳記錄。</summary>
+    /// <summary>
+    /// 走到就停的型別 → 理由。安全邊界另由測試檢查公開成員不回傳記錄；關卡與守衛以外的只能是狹義的計算（回數字、id、能不能），
+    /// 組文字、組回應、寫錯誤訊息的方法要放在別的型別，走得到它們的入口才會被檢查。
+    /// </summary>
     public static readonly IReadOnlyDictionary<Type, string> Boundaries = new Dictionary<Type, string>
     {
         [typeof(IRecordGate)] = "讀者關卡本身",
         [typeof(IDynamicAccessGuard)] = "權限守衛：內部查記錄在不在範圍內，對外只回權限與能不能改",
-        [typeof(ScaleFromResolver)] = "金額位數：以系統身分讀來源，只回位數、欄位標籤與來源記錄的 id，標題由呼叫端經關卡取",
-        [typeof(LookupCandidates)] = "查表候選與啟用判斷：只回 id 集合或能不能選，錯誤訊息的標題經關卡",
+        [typeof(ScaleFromResolver)] = "金額位數：以系統身分讀來源，只回位數與來源記錄的 id；訊息在 ScaleFromCheck、回應在 AmountScaleResponses",
+        [typeof(LookupCandidates)] = "查表候選與啟用判斷：只回 id 集合或能不能選；錯誤訊息在 LookupCandidateCheck",
         [typeof(ISender)] = "轉送的請求自己也是入口",
         [typeof(IMediator)] = "轉送的請求自己也是入口",
     };

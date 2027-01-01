@@ -20,6 +20,7 @@ public sealed record RecordHint(string Field, string Kind, IReadOnlyDictionary<s
 /// <summary>
 /// 查表預設的提示：讀時以記錄目前的值重新查一次表（同預設鏈的查表項，照它的 asSystem 與讀者的權限），只提示、不擋存檔。
 /// 只看表頭（本模組）欄位；欄位本身、查表條件的來源欄位或日期欄位讀者看不到時不提示（不從提示反推看不到的值）。
+/// 提示會說出來源表的日期與查到的值，所以來源表的比對、日期與取值欄位、查到的那一列也都要讀者看得到；以系統身分查的一樣，取值本身不受影響。
 /// 門檻是模組層政策 lookup.deviationWarnPercent、lookup.staleWarnDays（0＝不提示）。
 /// 取記錄本身的查表（value "$id"，s4p2 C-01 擴充）不提示：值是記錄 Id，不能算偏離；查到的日期是版本的生效日，早於單據日期是常態、不算過期。
 /// </summary>
@@ -37,8 +38,10 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGa
         {
             if (field.Config.DefaultChain?.FirstOrDefault(l => l.Lookup is not null)?.Lookup is not { } lookup || lookup.ValueIsSelf || !reader.CanSee(field)) continue;
             if (!SourcesVisible(lookup, fields, reader) || !await ReferencesInScopeAsync(lookup, fields, values, ct)) continue;
+            if (!await SourceTableVisibleAsync(lookup, ct)) continue;
             if (await lookups.HitAsync(module, field, lookup, values, null, null, ct) is not { Value: { ValueKind: JsonValueKind.Number } found } hit)
                 continue;
+            if (lookup.AsSystem && hit.RowId is { } rowId && await gate.FindAnyAsync(rowId, ct) is null) continue;   // 照讀者權限查的已經套過範圍
             if (hit.Date is { } on)
             {
                 hints.Add(new RecordHint(field.Key, AsOf, new Dictionary<string, object> { ["date"] = Text(on) }));
@@ -56,6 +59,17 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies, IRecordGa
             }
         }
         return hints.Count == 0 ? null : hints;
+    }
+
+    /// <summary>來源表讀得到，而且比對、日期與取值欄位都看得到：依隱藏欄位挑出的那一列，它的日期與值會透露隱藏的值。</summary>
+    private async Task<bool> SourceTableVisibleAsync(LookupConfig lookup, CancellationToken ct)
+    {
+        if (await lookups.ModuleAsync(lookup.ModuleId, ct) is not { } source || !source.IsReadable()
+            || await lookups.ReadAccessAsync(source, ct) is not { Perms: var perms }) return false;
+        var fields = source.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        var used = lookup.Match.Select(m => m.FieldId).Append(lookup.ValueFieldId!.Value);
+        if (lookup.Date is { } date) used = used.Append(date.FieldId);
+        return used.All(id => fields.TryGetValue(id, out var f) && perms.CanSee(f));
     }
 
     /// <summary>查表條件的本模組來源欄位與日期欄位，讀者都要看得到；有表頭來源（明細列）時不提示。</summary>

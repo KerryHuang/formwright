@@ -159,6 +159,56 @@ public class LookupHintTests : IDisposable
         created.TryGetProperty("hints", out _).Should().BeFalse();
     }
 
+    /// <summary>
+    /// 第二輪 M1：提示會說出來源表的日期與查到的值，讀者要看得到來源表的每個比對欄位、日期欄位與取值欄位才提示；
+    /// 看不到那一列（資料範圍外、沒有讀取權）也一樣。以系統身分取值的查表同樣處理——取值本身不變，只是不說從哪來。
+    /// </summary>
+    [Theory]
+    [InlineData(false, "none", true)]
+    [InlineData(true, "none", true)]
+    [InlineData(false, "ccy", false)]
+    [InlineData(true, "ccy", false)]
+    [InlineData(false, "day", false)]
+    [InlineData(true, "day", false)]
+    [InlineData(true, "value", false)]
+    [InlineData(true, "scope", false)]
+    [InlineData(true, "module", false)]
+    public async Task U4R2_Hints_need_every_source_field_visible(bool asSystem, string hide, bool hinted)
+    {
+        await Open();
+        _app.GrantBusinessGroups("ht-quote");
+        if (hide != "module") _app.GrantBusinessGroups("ht-rate");
+        if (asSystem)
+            VisibilityTestKit.Db(_app, db =>
+            {
+                var id = long.Parse(_keys["fx"][2..]);
+                var fx = db.Set<DynamicModules.Domain.Entities.Dynamic.Field>().Single(f => f.Id == id);
+                fx.Config = fx.Config with { DefaultChain = [fx.Config.DefaultChain![0] with { Lookup = fx.Config.DefaultChain[0].Lookup! with { AsSystem = true } }] };
+            });
+        if (hide == "scope")
+            foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(_app, "ht-rate", group);
+        var rate = await Keys("ht-rate");
+        if (rate.TryGetValue(hide, out var key)) VisibilityTestKit.HideField(_app, long.Parse(key[2..]), "sales");
+
+        var sales = _app.AsUser("sales01");
+        foreach (var (day, fx, kinds) in new (string, decimal?, string[])[] { ("2026-12-06", null, ["asOf"]), ("2026-12-20", 35m, ["asOf", "stale", "deviation"]) })
+        {
+            var values = new Dictionary<string, object?> { [_keys["ccy"]] = "USD", [_keys["qday"]] = day };
+            if (fx is not null) values[_keys["fx"]] = fx;
+            var res = await sales.PostAsJsonAsync($"{Base}/modules/ht-quote/records", new { values });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            var created = await JsonOf(res);
+            created.GetProperty("values").GetProperty(_keys["fx"]).GetDecimal().Should().Be(fx ?? 31.8m, "取值不變");
+            var url = $"{Base}/records/{created.GetProperty("id").GetInt64()}";
+            var read = await JsonOf(await sales.GetAsync(url));
+            var updated = await sales.PutAsJsonAsync(url, new { rowVersion = read.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object?>() });
+            updated.StatusCode.Should().Be(HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
+            foreach (var record in new[] { created, read, await JsonOf(updated) })
+                Hints(record).Select(h => h.Kind).Should().BeEquivalentTo(hinted ? kinds : []);
+            Hints(await JsonOf(await _admin.GetAsync(url))).Select(h => h.Kind).Should().BeEquivalentTo(kinds, "看得到的人照舊");
+        }
+    }
+
     [Fact]
     public async Task ReaderCannotSeeTheDateField_NoHints()
     {

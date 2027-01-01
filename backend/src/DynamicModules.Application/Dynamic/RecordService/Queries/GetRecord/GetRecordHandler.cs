@@ -18,7 +18,7 @@ public class GetRecordHandler(IRecordGate gate, IDynamicAccessGuard guard,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
     References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
     LookupHints hints, PeriodLockService.PeriodLockIndex periodLocks, WorkflowService.StateEditGate stateEdit, RecordEditAccess editAccess,
-    ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
+    AmountScaleResponses scales, PlanService.PlanOutputText planOutputs)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -87,7 +87,7 @@ public class GetRecordHandler(IRecordGate gate, IDynamicAccessGuard guard,
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null
             };
-        response = await scales.WithAmountScalesAsync(module, record, response, null, ct);
+        response = await scales.WithAsync(module, record, response, null, ct);
         // 組好整份回應（表頭、明細、子表）之後再確認一次（#539 修正第二輪），不成立就不回已組好的內容、當讀不到：
         // 表頭仍在範圍內（組回應途中移出範圍時明細已經少了）；臨時讀取權仍成立、彙總放寬的依據（可動作者）仍成立，且版本和輸出的相同。
         // 組回應途中有明細列因表頭當下不在範圍內被排除，表頭之後移回範圍也一樣不回（修正第三輪）

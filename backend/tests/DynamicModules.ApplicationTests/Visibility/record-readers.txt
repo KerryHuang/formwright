@@ -42,7 +42,7 @@ DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPage
 DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordHandler	U5	DueMarks、簽核、連動、鎖定等附帶資訊；記錄、參照標題與查表提示已走關卡（U3、U4）
 DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordByHost.GetRecordByHostHandler	U5	RecordComposer → DueMarks：只是建構子依賴，這條路徑不算到期標示；記錄與參照標題已走關卡（U3、U4）
 DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory.GetRecordHistoryHandler	U5	歷程
-DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U6	保存值只拿來判斷有沒有改挑；帶值與推得走執行端，範圍與參照標題已走關卡（U4）
+DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow.PreviewRowHandler	U6	保存值和範圍判斷是同一次帶範圍的查詢，決定有沒有改挑與 403；帶值與推得走執行端，參照標題已走關卡（U4）
 DynamicModules.Application.Dynamic.RelationService.Queries.GetRelatedPaged.GetRelatedPagedHandler	U5	RecordComposer → DueMarks：只是建構子依賴，這條路徑不算到期標示；記錄與參照標題已走關卡（U3、U4）
 DynamicModules.Application.Dynamic.ReportService.Queries.DrillReport.DrillReportHandler	U5	ReportRunner：報表逐筆取值
 DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport.ExportReportHandler	U5	ReportRunner：報表逐筆取值

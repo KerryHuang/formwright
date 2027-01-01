@@ -209,6 +209,154 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         else body.Should().NotContain("乙");
     }
 
+    /// <summary>
+    /// 第二輪 M2：候選驗證照真實值擋，錯誤只說讀者看得到的。看不到本筆欄位：不帶欄位鍵、名稱、標題與 id；看得到欄位但看不到目標：不帶標題與 id。
+    /// 明細列（查表條件改了重驗隱藏的單位）與表頭（明細列改了重驗隱藏的銷售單位）各一條路徑。
+    /// </summary>
+    [Theory]
+    [InlineData("line", "fieldHidden")]
+    [InlineData("line", "fieldHiddenNoRead")]
+    [InlineData("line", "noRead")]
+    [InlineData("line", "outOfScope")]
+    [InlineData("line", "titleHidden")]
+    [InlineData("line", "visible")]
+    [InlineData("header", "fieldHidden")]
+    [InlineData("header", "fieldHiddenNoRead")]
+    [InlineData("header", "noRead")]
+    [InlineData("header", "outOfScope")]
+    [InlineData("header", "titleHidden")]
+    [InlineData("header", "visible")]
+    public async Task U4R2_LookupNotCandidate_says_only_what_the_reader_sees(string path, string access)
+    {
+        await SetupAsync();
+        var (module, label) = path == "line" ? (L.Line, "measure") : (L.Thing, "sellMeasure");
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt);
+        if (access is not ("noRead" or "fieldHiddenNoRead")) Grant(L.Measure);
+        if (access == "outOfScope")
+            foreach (var group in new[] { "sales", "inv-viewer" }) VisibilityTestKit.OwnOnly(App, L.Measure, group);
+        var key = await KeyAsync(module, label);
+
+        HttpResponseMessage res;
+        if (path == "line")
+        {
+            var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a, ["price"] = 20 });
+            var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _b, ["qty"] = 1 });
+            // 看不到的單位改品項時會照預設鏈重帶；拿掉預設鏈，才會留著不在候選裡的舊值
+            if (access.StartsWith("fieldHidden"))
+                VisibilityTestKit.Db(App, db =>
+                {
+                    var fieldId = long.Parse(key[2..]);
+                    var field = db.Set<Field>().Single(f => f.Id == fieldId);
+                    field.Config = field.Config with { DefaultChain = null };
+                });
+            await HideAsync();
+            var record = await RecordAsync(id);
+            var row = record.GetProperty("details").GetProperty(L.Line)[0];
+            res = await Sales.PutAsJsonAsync($"{Base}/records/{id}", new
+            {
+                values = new Dictionary<string, object?>(), rowVersion = record.GetProperty("rowVersion").GetString(),
+                details = new Dictionary<string, object>
+                {
+                    [L.Line] = new[] { new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
+                        values = await ValuesAsync(L.Line, access.StartsWith("fieldHidden") ? new() { ["thing"] = y } : new() { ["thing"] = y, ["measure"] = _b }),
+                        manualKeys = new[] { key } } }
+                }
+            });
+        }
+        else
+        {
+            VisibilityTestKit.SetValue(App, _x, key, _b);
+            await HideAsync();
+            var record = await RecordAsync(_x);
+            var row = record.GetProperty("details").GetProperty(L.ThingAlt)[0];
+            res = await Sales.PutAsJsonAsync($"{Base}/records/{_x}", new
+            {
+                values = new Dictionary<string, object?>(), rowVersion = record.GetProperty("rowVersion").GetString(),
+                details = new Dictionary<string, object>
+                {
+                    [L.ThingAlt] = new[] { new Dictionary<string, object?> { ["id"] = row.GetProperty("id").GetInt64(), ["rowVersion"] = row.GetProperty("rowVersion").GetString(),
+                        ["_delete"] = true, ["values"] = new Dictionary<string, object?>() } }
+                }
+            });
+        }
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var errors = System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("errors").EnumerateObject().ToList();
+        errors.Should().ContainSingle(body);
+        var message = errors[0].Value[0].GetString()!;
+        if (access.StartsWith("fieldHidden"))
+        {
+            errors[0].Name.Should().EndWith("_record").And.NotContain(key);
+            message.Should().Be("有欄位和本單目前的資料不符，無法存檔，請聯絡系統管理員");
+            return;
+        }
+        errors[0].Name.Should().EndWith(key);
+        message.Should().Be(access == "visible" ? $"「乙」不在 {label} 可選的範圍內" : $"目前的值不在 {label} 可選的範圍內");
+
+        async Task HideAsync()
+        {
+            if (access.StartsWith("fieldHidden")) VisibilityTestKit.HideField(App, long.Parse(key[2..]), "sales");
+            if (access == "titleHidden") VisibilityTestKit.HideField(App, long.Parse((await KeyAsync(L.Measure, "name"))[2..]), "sales");
+        }
+    }
+
+    /// <summary>
+    /// 同一條規則套在位數檢查：own＝同一筆的位數來源變小、要重驗看不到的數量；source＝位數來源是看不到的表頭欄位；child＝表頭位數變小、超過的是看不到的明細欄位。
+    /// 照樣擋，但看不到的欄位不帶鍵、名稱與位數。
+    /// </summary>
+    [Theory]
+    [InlineData("own", false)]
+    [InlineData("own", true)]
+    [InlineData("source", false)]
+    [InlineData("source", true)]
+    [InlineData("child", false)]
+    [InlineData("child", true)]
+    public async Task U4R2_Scale_errors_name_only_visible_fields(string kase, bool hide)
+    {
+        const string Generic = "有欄位和本單目前的資料不符，無法存檔，請聯絡系統管理員";
+        await SetupAsync();
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt, L.Measure, L.Log);
+        var (module, label) = kase switch { "own" => (L.Log, "qty2"), "source" => (L.Doc, "places"), _ => (L.Line, "price2") };
+        var key = await KeyAsync(module, label);
+        HttpResponseMessage res;
+        if (kase == "own")
+        {
+            var log = await CreateAsync(L.Log, new() { ["docNo"] = "甲", ["places2"] = 2, ["qty2"] = 1.25m });
+            Hide();
+            res = await SaveHeaderAsync(log, L.Log, new() { ["places2"] = 0 });
+        }
+        else
+        {
+            var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _a, ["qty"] = 1 });
+            VisibilityTestKit.SetValue(App, id, await KeyAsync(L.Doc, "places"), kase == "source" ? 0 : 2);
+            if (kase == "child") VisibilityTestKit.SetValue(App, Rows(L.Line).Last().Id, key, 1.25m);
+            Hide();
+            res = kase == "source" ? await SaveLineAsync(Sales, id, new() { ["price2"] = 1.5m }) : await SaveHeaderAsync(id, L.Doc, new() { ["places"] = 0 });
+        }
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        if (hide) body.Should().NotContain(key).And.NotContain(label);
+        switch (kase, hide)
+        {
+            case ("own", true): body.Should().Contain(Generic).And.NotContain("小數"); break;
+            case ("source", true): body.Should().Contain("小數最多 0 位").And.NotContain("設定"); break;
+            case ("child", true): body.Should().Contain("已有明細超過 0 位小數").And.Contain(await KeyAsync(L.Doc, "places")); break;
+            case ("source", false): body.Should().Contain("小數最多 0 位（依「places」的設定）"); break;
+            case ("child", false): body.Should().Contain("已有明細的「price2」超過 0 位小數"); break;
+            default: body.Should().Contain(key).And.Contain("小數最多 0 位"); break;
+        }
+
+        void Hide()
+        {
+            if (hide) VisibilityTestKit.HideField(App, long.Parse(key[2..]), "sales");
+        }
+        async Task<HttpResponseMessage> SaveHeaderAsync(long id, string of, Dictionary<string, object?> values) => await Sales.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            rowVersion = (await RecordAsync(id)).GetProperty("rowVersion").GetString(), values = await ValuesAsync(of, values)
+        });
+    }
+
     [Fact]
     public async Task A4_ScaleMessage_UnreadableSource_NoTitle()
     {

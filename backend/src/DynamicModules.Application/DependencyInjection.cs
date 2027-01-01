@@ -104,7 +104,9 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.DataFeedService.DataFeedNotifier>();
         services.AddScoped<Dynamic.References.LookupFill>();
         services.AddScoped<Dynamic.References.LookupCandidates>();
+        services.AddScoped<Dynamic.References.LookupCandidateCheck>();
         services.AddScoped<Dynamic.References.ScaleFromResolver>();
+        services.AddScoped<Dynamic.References.AmountScaleResponses>();
         services.AddScoped<Dynamic.References.ScaleFromCheck>();
         services.AddScoped<Dynamic.References.PerUnitPrice>();
         services.AddScoped<Dynamic.References.LinePickSelector>();

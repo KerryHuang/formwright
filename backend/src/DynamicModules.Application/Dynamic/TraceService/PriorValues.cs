@@ -124,7 +124,7 @@ public sealed class PriorValues(
             var children = await ChildrenAsync(link, source, plan.Ids, work, ct);
             foreach (var (id, values) in rows.Where(r => !Blank(r.Key, rollup)))
                 if (RollupCalculator.Compute(rollup, source, children[id], time.Today, userIds, registry) is { } v)
-                    values[rollup.Key] = await rollups.Scales.ResolveAsync(plan.Module, rollup, values, null, ct) is { } limit
+                    values[rollup.Key] = await rollups.Scales.ResolveAsync(rollup, values, null, ct) is { } limit
                         ? References.ScaleFromResolver.Round(v, limit.Scale) : v;
                 else values.Remove(rollup.Key);
         }

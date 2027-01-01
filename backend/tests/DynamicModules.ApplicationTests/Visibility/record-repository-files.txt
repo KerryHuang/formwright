@@ -5,7 +5,6 @@ Common/Security/DynamicAccessGuard.cs	gate	-	安全邊界：狀態的可修改�
 Common/Security/RecordScopeCheck.cs	gate	-	範圍判斷的共用查詢，關卡與執行端都用
 Common/Security/WriteScopeCheck.cs	gate	-	寫入後確認記錄還在範圍內，只回拒絕與否
 Common/Visibility/RecordGate.cs	gate	-	讀者關卡本身
-Dynamic/AllocationService/AllocationGuardStage.cs	execute	-	佔用守衛，照真實值判斷能不能過帳
 Dynamic/AllocationService/AllocationSourceInUseStage.cs	execute	-	佔用來源守衛照真實值判斷；訊息經關卡（U1）
 Dynamic/AllocationService/AvailabilityCalculator.cs	execute	-	可用量計算，只回數字給呼叫端
 Dynamic/AllocationService/AvailabilityQueries.cs	pending	U5	可用量查詢
@@ -88,7 +87,7 @@ Dynamic/RecordService/Deleted/RestoreChecks.cs	execute	-	還原前的檢查；�
 Dynamic/RecordService/DetailWriter.cs	execute	-	明細的寫入
 Dynamic/RecordService/IndexBackfillJob.cs	execute	-	索引回填
 Dynamic/RecordService/Queries/GetRecordHistory/GetRecordHistoryHandler.cs	pending	U5	歷程
-Dynamic/RecordService/Queries/PreviewRow/PreviewRowHandler.cs	execute	-	保存值只拿來判斷有沒有改挑，不回給讀者；範圍與參照標題經關卡（U4）
+Dynamic/RecordService/Queries/PreviewRow/PreviewRowHandler.cs	execute	-	保存值決定有沒有改挑（會影響 403 或 200），所以和範圍判斷是同一次帶範圍的查詢；參照標題經關卡（U4）
 Dynamic/RecordService/RecordCreator.cs	execute	-	新增記錄的寫入
 Dynamic/RecordService/RecordIndexBackfill.cs	execute	-	索引回填
 Dynamic/RecordService/SubLineAutoFill.cs	execute	-	存檔時自動分配子表列
@@ -98,13 +97,13 @@ Dynamic/References/EntityReferenceGuard.cs	execute	-	刪除實體前的引用守
 Dynamic/References/FromUser.cs	execute	-	依使用者帶值，寫入時用
 Dynamic/References/LinePickSelector.cs	execute	-	手選推得要用真實值；給人選的清單已照讀者權限從嚴（U2）
 Dynamic/References/LinePickStep.cs	execute	-	手選追溯的寫入步驟，值沿用挑選判斷那一次讀到的
-Dynamic/References/LookupCandidates.cs	execute	-	查表候選與啟用判斷，只回 id；訊息裡的標題經關卡（U4）
+Dynamic/References/LookupCandidates.cs	execute	-	查表候選與啟用判斷，只回 id；錯誤訊息在 LookupCandidateCheck（U4）
 Dynamic/References/LookupReader.cs	execute	-	查表比對與帶值，來源權限照查表設定；訊息裡的標題經關卡（U4）
 Dynamic/References/ReferenceDeletePlanner.cs	execute	-	刪除規劃，找出連帶刪除與清空的記錄
 Dynamic/References/ReferenceFill.cs	execute	-	參照帶值，寫入時用
 Dynamic/References/ReferenceLockStage.cs	execute	-	參照鎖守衛，照真實值判斷
 Dynamic/References/ReferenceValidator.cs	execute	-	參照驗證，只回可不可用；狀態限制的說明經關卡（U1）
-Dynamic/References/ScaleFromResolver.cs	execute	-	金額位數的來源以系統身分讀，只回位數、欄位標籤與來源 id
+Dynamic/References/ScaleFromResolver.cs	execute	-	金額位數的來源以系統身分讀，只回位數與來源 id
 Dynamic/ReportService/ReportRunner.cs	pending	U5	報表逐筆取值
 Dynamic/Rollups/FrozenRecordsLoader.cs	execute	-	重算時找出已固定的記錄
 Dynamic/Rollups/RollupRecalc.cs	execute	-	彙總重算

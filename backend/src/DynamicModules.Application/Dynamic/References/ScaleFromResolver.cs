@@ -11,28 +11,26 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>
-/// 位數來源 Config.ScaleFrom（s2g1 C-02）。值與表頭以 Field.Key 為鍵。以系統身分讀（位數不是機密）。
+/// 位數來源 Config.ScaleFrom（s2g1 C-02）。值與表頭以 Field.Key 為鍵。以系統身分讀（位數不是機密），
+/// 所以只回位數與來源記錄的 id，不組文字、不組回應：錯誤訊息在 <see cref="ScaleFromCheck"/>，回應在 <see cref="AmountScaleResponses"/>。
 /// </summary>
-public class ScaleFromResolver(IModuleRepository modules, IRecordRepository records, Common.RequestLocale locale)
+public class ScaleFromResolver(IModuleRepository modules, IRecordRepository records)
 {
     private const int DefaultScale = 2;
 
     /// <returns>
-    /// 要套用的位數、來源欄位的標籤（位數在本列或表頭上時）、來源記錄的 id（經參照取位數時，標題由呼叫端經讀者關卡取）；
+    /// 要套用的位數、來源記錄的 id（經參照取位數時，標題由呼叫端經讀者關卡取；位數在本列或表頭上時是 null）；
     /// 任一層參照或位數欄位空白回 null（不限制）。
     /// </returns>
-    public Task<(int Scale, string SourceLabel, long? SourceId)?> ResolveAsync(
-        Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
-        CancellationToken ct, bool describe = true) =>
-        ResolveAsync(module, field, row, header, id => records.GetAsync(id, ct), describe, ct);
+    public Task<(int Scale, long? SourceId)?> ResolveAsync(
+        Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct) =>
+        ResolveAsync(field, row, header, id => records.GetAsync(id, ct));
 
-    private async Task<(int Scale, string SourceLabel, long? SourceId)?> ResolveAsync(
-        Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
-        Func<long, Task<Record?>> read, bool describe, CancellationToken ct)
+    private static async Task<(int Scale, long? SourceId)?> ResolveAsync(
+        Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, Func<long, Task<Record?>> read)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
-        var label = "";
         long? sourceId = null;
         foreach (var refId in from.Via ?? [])
         {
@@ -42,12 +40,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             sourceId = record.Id;
         }
         if (values?.GetValueOrDefault(LookupReader.KeyOfField(from.FieldId)) is not { ValueKind: JsonValueKind.Number } n) return null;
-        if (describe && from.Via is not { Count: > 0 })
-        {
-            var holder = from.Parent ? await ParentOfAsync(module, ct) : module;
-            label = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId)?.LabelI18n.Resolve(locale.Current) ?? "";
-        }
-        return (Clamp(field, n.GetDecimal()), label, sourceId);
+        return (Clamp(field, n.GetDecimal()), sourceId);
     }
 
     /// <summary>
@@ -94,7 +87,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
         }).ToList();
         var read = await ReferencedAsync(module, cells.Select(c => (c.Field.Config.ScaleFrom!, c.Values, c.Header)).ToList(), rows.Count == 1, ct);
         foreach (var (i, field, values, header) in cells)
-            if (await ResolveAsync(module, field, values, header, read, describe: false, ct) is { } resolved)
+            if (await ResolveAsync(field, values, header, read) is { } resolved)
                 (result[i] ??= [])[field.Key] = resolved.Scale;
         return result;
     }
@@ -133,24 +126,6 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
                 Values: (IReadOnlyDictionary<string, JsonElement?>?)RecordValueProcessor.Parse(loaded[s.Id]!.ValuesJson))).ToList();
         }
         return id => Task.FromResult(loaded.GetValueOrDefault(id));
-    }
-
-    /// <summary>記錄回應附上金額位數（#532）。</summary>
-    public async Task<RecordService.Data.DynamicRecordResponse> WithAmountScalesAsync(
-        Module module, Record record, RecordService.Data.DynamicRecordResponse response,
-        IReadOnlyDictionary<string, JsonElement?>? header, CancellationToken ct) =>
-        await AmountScalesAsync(module, RecordValueProcessor.Parse(record.ValuesJson), header, response.Values, ct) is { } scales
-            ? response with { AmountScales = scales }
-            : response;
-
-    /// <summary>一批記錄的回應附上金額位數，順序不變；查詢數不隨筆數成長（#594）。<paramref name="headerOf"/> 給明細列所屬表頭的值，沒給就讀保存的表頭。</summary>
-    public async Task<List<RecordService.Data.DynamicRecordResponse>> WithAmountScalesAsync(
-        Module module, IReadOnlyList<Record> rows, IReadOnlyList<RecordService.Data.DynamicRecordResponse> responses,
-        Func<Record, IReadOnlyDictionary<string, JsonElement?>>? headerOf, CancellationToken ct)
-    {
-        var found = await AmountScalesAsync(module, rows.Select((r, i) =>
-            new AmountRow(RecordValueProcessor.Parse(r.ValuesJson), headerOf?.Invoke(r), responses[i].Values)).ToList(), ct);
-        return responses.Select((r, i) => found[i] is { } scales ? r with { AmountScales = scales } : r).ToList();
     }
 
     public static int Clamp(Field field, decimal scale) => (int)Math.Clamp(decimal.Truncate(scale), 0, field.Config.Scale ?? DefaultScale);

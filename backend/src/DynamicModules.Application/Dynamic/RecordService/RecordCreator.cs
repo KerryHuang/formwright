@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class RecordCreator(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     ICurrentUser user, ISystemIdentity system, IBusinessTime time, ReferenceValidator refs, ReferenceFill fill, WorkflowEnforcer workflow, RollupRecalc rollups, RecordHistoryWriter history,
-    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
+    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit, WorkCalendarService.FormulaEnvSource envs)
 {
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
@@ -83,8 +83,8 @@ public class RecordCreator(
             scaleOverrides: await scales.FormulaOverridesAsync(module, filled, null, ct), patternExempt: copiedAsIs,
             requiredAnyway: picked.SkippedKeys);
         await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct, copiedAsIs);
-        await lookupCandidates.AddErrorsAsync(module, result.values, null, null, null, detailSets, copiedAsIs, result.errors, ct);
-        await scaleCheck.AddErrorsAsync(module, result.values, null, null, copiedAsIs, result.errors, ct);
+        await lookupCandidates.AddErrorsAsync(module, result.values, null, perms, null, null, detailSets, copiedAsIs, result.errors, ct);
+        await scaleCheck.AddErrorsAsync(module, result.values, null, perms, null, copiedAsIs, result.errors, ct);
         foreach (var (key, messages) in (await workflow.CheckAsync(module, 0, null, result.values, ct)).Errors) result.errors[key] = messages;
         CopiedHidden.MaskErrors(result.errors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         return (result.values, result.errors, null);

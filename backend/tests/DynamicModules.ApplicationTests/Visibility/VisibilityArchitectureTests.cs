@@ -127,6 +127,60 @@ public class VisibilityArchitectureTests
         Assert.DoesNotContain(RecordReach.ServiceLocators.Keys, k => !holders.Contains(k));
     }
 
+    /// <summary>關卡與守衛以外的停止點只回計算結果：回文字、回值、組回應、或收可改的字典（寫錯誤訊息）都不行。</summary>
+    [Fact]
+    public void VG01_計算型的停止點不組文字_不組回應_不改錯誤字典()
+    {
+        var calculators = RecordReach.Boundaries.Keys
+            .Where(t => t.Assembly == App && t != typeof(IRecordGate) && t != typeof(DynamicModules.Application.Common.Security.IDynamicAccessGuard)).ToList();
+        Assert.NotEmpty(calculators);
+        Assert.Empty(calculators.SelectMany(SpeaksOut));
+    }
+
+    [Fact]
+    public void VG01_計算型停止點的守衛抓得到回傳字串_值_回應與修改錯誤字典() =>
+        Assert.Equal(
+            ["ErrorsAsync", "Label", "RawValueAsync", "ResponseAsync", "Tuple"],
+            SpeaksOut(typeof(TalkingCalculator)).Select(x => x.Split('.')[1]).Order(StringComparer.Ordinal));
+
+    private sealed record Answer(long Id, IReadOnlyList<string> Lines);
+
+    private sealed class TalkingCalculator
+    {
+        public string Label(long id) => id.ToString();
+        public Task<(int Scale, string Name)?> Tuple() => Task.FromResult<(int, string)?>(null);
+        public Task<IReadOnlyList<Answer>> ResponseAsync() => Task.FromResult<IReadOnlyList<Answer>>([]);
+        public Task<System.Text.Json.JsonElement?> RawValueAsync() => Task.FromResult<System.Text.Json.JsonElement?>(null);
+        public Task ErrorsAsync(Dictionary<string, string[]> errors) => Task.CompletedTask;
+        // 以下是合法的計算
+        public Task<Dictionary<string, int>?> ScalesAsync(IReadOnlyDictionary<string, string[]> row) => Task.FromResult<Dictionary<string, int>?>(null);
+        public Task<(int Scale, long? SourceId)?> ResolveAsync() => Task.FromResult<(int, long?)?>(null);
+        public Task<bool> AllowsAsync(string key) => Task.FromResult(key.Length > 0);
+        public static string Format(int scale) => scale.ToString();
+    }
+
+    private static IEnumerable<string> SpeaksOut(Type type) =>
+        type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(m => CarriesText(m.ReturnType, []) || m.GetParameters().Any(p => p.ParameterType.IsByRef || IsMutableDictionary(p.ParameterType)))
+            .Select(m => $"{type.Name}.{m.Name}");
+
+    private static bool IsMutableDictionary(Type t) =>
+        t.GetInterfaces().Append(t).Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDictionary<,>));
+
+    /// <summary>帶得出文字或欄位值的型別；字典的鍵是欄位鍵，不算。自家型別往公開屬性裡找。</summary>
+    private static bool CarriesText(Type t, HashSet<Type> seen)
+    {
+        if (t == typeof(string) || t == typeof(object) || t.Namespace == "System.Text.Json") return true;
+        if (t.HasElementType) return CarriesText(t.GetElementType()!, seen);
+        if (t.IsGenericType)
+        {
+            var args = t.GetGenericArguments();
+            return (t.Name.Contains("Dictionary", StringComparison.Ordinal) ? args.Skip(1) : args).Any(a => CarriesText(a, seen));
+        }
+        return t.Namespace?.StartsWith("DynamicModules", StringComparison.Ordinal) == true && seen.Add(t)
+            && t.GetProperties().Any(p => CarriesText(p.PropertyType, seen));
+    }
+
     // ── VG-02（VG-A2、VG-A3）原始碼清單與凍結基準 ──
 
     [Fact]

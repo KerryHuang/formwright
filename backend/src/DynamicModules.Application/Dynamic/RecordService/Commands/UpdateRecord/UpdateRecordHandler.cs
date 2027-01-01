@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, FromUserFill fromUser, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, AmountScaleResponses amountScales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, WorkCalendarService.FormulaEnvSource envs, IUnitOfWork uow,
     StateEditGate stateEdit, ISystemIdentity system, RecordEditAccess editAccess, Common.Behaviors.WriteResponseRefresh refreshResponse,
     PlanService.PlanRunGuard planRuns, PlanService.PlanOutputText planOutputs, Common.Visibility.IRecordGate gate)
@@ -149,14 +149,15 @@ public class UpdateRecordHandler(
         }
         LinePickStep.CheckDerivedUnchanged(module, previous, values, request.SystemKeys, mirror: false,
             e => e.Resolve(messages, locale.Current), errors);
-        await refs.AddParentErrorsAsync(module, values, previous,
-            request.ByOperator is { } sender ? perms with { HiddenFieldIds = perms.HiddenFieldIds.Union(sender.HiddenFieldIds).ToHashSet() } : perms, null, errors, ct);
-        await lookupCandidates.AddErrorsAsync(module, values, previous, null, record.Id, plan.Sets, null, errors, ct);
+        // 錯誤能帶哪些欄位，看送值的人看得到什麼
+        var shownTo = request.ByOperator is { } sender ? perms with { HiddenFieldIds = perms.HiddenFieldIds.Union(sender.HiddenFieldIds).ToHashSet() } : perms;
+        await refs.AddParentErrorsAsync(module, values, previous, shownTo, null, errors, ct);
+        await lookupCandidates.AddErrorsAsync(module, values, previous, shownTo, null, record.Id, plan.Sets, null, errors, ct);
         // 位數錯誤帶不帶來源名稱，看送值的人讀不讀得到來源
         using (request.ByOperator is null ? null : system.Suspend())
-            await scaleCheck.AddErrorsAsync(module, values, previous, null, null, errors, ct);
-        await scaleCheck.AddParentNarrowedErrorsAsync(module, values, previous,
-            [.. plan.Sets.Select(s => (s.Child, (IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>>)s.FinalRows()))], errors, ct);
+            await scaleCheck.AddErrorsAsync(module, values, previous, shownTo, null, null, errors, ct);
+        await scaleCheck.AddParentNarrowedErrorsAsync(module, values, previous, shownTo,
+            [.. plan.Sets.Select(s => (s.Child, s.Permissions, (IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>>)s.FinalRows()))], errors, ct);
         await linePick.AddHeaderMatchErrorsAsync(module, values, previous, plan.Sets, e => e.Resolve(messages, locale.Current), errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         // 合法轉移真的成立時，隨狀態必填的欄位在最後要存的值上要有值（第四次複審 M1）：使用者寫不進去的（不在 along）Process 不查必填，這裡補查；
@@ -208,7 +209,7 @@ public class UpdateRecordHandler(
             })
             : done);
         var written = gate.Written(module, perms, record);
-        return ServiceResult.Success(await scales.WithAmountScalesAsync(module, record, (await planOutputs.ApplyAsync(module, perms, [record], [written.ToResponse(shown.GetValueOrDefault(record.Id))], ct))[0]
+        return ServiceResult.Success(await amountScales.WithAsync(module, record, (await planOutputs.ApplyAsync(module, perms, [record], [written.ToResponse(shown.GetValueOrDefault(record.Id))], ct))[0]
             with
             {
                 Details = await detailReader.ReadAsync(written, PermissionAction.Edit, ct), Hints = await hints.ForAsync(module, values, perms, ct),

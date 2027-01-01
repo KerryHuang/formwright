@@ -67,7 +67,7 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidateCheck lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
     SubLineAutoFill autoFill, IUnitOfWork uow, WorkCalendarService.FormulaEnvSource envs, PlanService.PlanWritePermit planPermit)
 {
 
@@ -221,7 +221,7 @@ public class DetailWriter(
                          f is { Type: FieldType.Rollup, Status: FieldStatus.Active, Config.ScaleFrom: not null }
                          && f.Config.Rollup?.SourceFieldId == set.ParentField.Id))
                 if (headerValues is not null && plan.RollupValues.GetValueOrDefault(rollup.Key) is { } total
-                    && await scales.ResolveAsync(parent, rollup, await SavedHeaderAsync(), null, ct) is { } limit)
+                    && await scales.ResolveAsync(rollup, await SavedHeaderAsync(), null, ct) is { } limit)
                     plan.RollupValues[rollup.Key] = ScaleFromResolver.Round(total, limit.Scale);
             plan.Sets.Add(set);
         }
@@ -354,9 +354,9 @@ public class DetailWriter(
             e => e.Resolve(messages, locale.Current), rowErrors);
         await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
             mirrors ? row.SystemKeys : null);
-        await lookupCandidates.AddErrorsAsync(set.Child, values, previous, chainHeader, record?.Id, null,
+        await lookupCandidates.AddErrorsAsync(set.Child, values, previous, set.Permissions, chainHeader, record?.Id, null,
             mirrors ? row.SystemKeys : null, rowErrors, ct);
-        await scaleCheck.AddErrorsAsync(set.Child, values, previous, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct, changedParentRefs);
+        await scaleCheck.AddErrorsAsync(set.Child, values, previous, set.Permissions, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct, changedParentRefs);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         var change = new DetailRowChange(record, previous, values)

@@ -128,7 +128,7 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
         decimal result;
         try { result = value * multiply / divide; }
         catch (OverflowException) { return null; }
-        var scale = (await scales.ResolveAsync(module, to, own, parentValues, ct))?.Scale ?? (to.Type == FieldType.Integer ? 0 : to.Config.Scale ?? 2);
+        var scale = (await scales.ResolveAsync(to, own, parentValues, ct))?.Scale ?? (to.Type == FieldType.Integer ? 0 : to.Config.Scale ?? 2);
         return ScaleFromResolver.Round(JsonSerializer.SerializeToElement(result), scale);
     }
 

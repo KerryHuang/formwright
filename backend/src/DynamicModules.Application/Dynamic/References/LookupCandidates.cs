@@ -1,10 +1,7 @@
 using DynamicModules.Domain.Authorization;
 using System.Globalization;
 using System.Text.Json;
-using DynamicModules.Application.Common;
-using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.RecordService;
-using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -19,13 +16,12 @@ public sealed record LookupAllowed(IReadOnlySet<long> Ids, bool Except, long? Ac
 }
 
 /// <summary>
-/// 查表候選（Config.Lookup 的 candidates 模式，s2g1 C-01；只做啟用過濾時沒有候選集合，只看啟用欄位）。以系統身分讀、只回 Id 集合，不洩漏記錄內容。
+/// 查表候選（Config.Lookup 的 candidates 模式，s2g1 C-01；只做啟用過濾時沒有候選集合，只看啟用欄位）。以系統身分讀、只回 Id 集合，不洩漏記錄內容；錯誤訊息在 <see cref="LookupCandidateCheck"/>。
 /// 值與表頭以 Field.Key 為鍵。
 /// </summary>
-public class LookupCandidates(
-    LookupReader reader, IModuleRepository modules, IRecordRepository records, RequestLocale locale, IMessageCatalog messages)
+public class LookupCandidates(LookupReader reader, IModuleRepository modules, IRecordRepository records)
 {
-    private static bool IsSelf(LookupConfig lookup) => lookup.Match.Any(m => m.EqSpecial == LookupMatchItem.Self);
+    internal static bool IsSelf(LookupConfig lookup) => lookup.Match.Any(m => m.EqSpecial == LookupMatchItem.Self);
 
     /// <returns>null 表示「不限制」（任一查表條件的來源空白）；呼叫端仍要套啟用欄位。</returns>
     public async Task<LookupAllowed?> AllowedIdsAsync(
@@ -88,50 +84,6 @@ public class LookupCandidates(
             : active;
     }
 
-    /// <summary>
-    /// 存檔驗證。只在本欄位值有變、查表引用的本模組欄位有變、或 $self 查表而本次明細列有影響時檢查；沒變的既有值照存。
-    /// <paramref name="details"/> 是表頭這次存檔的明細集合；鏡像沖銷（mirrored）照抄不驗。
-    /// </summary>
-    public async Task AddErrorsAsync(
-        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, IReadOnlyList<RecordService.DetailSet>? details,
-        IReadOnlySet<string>? mirrored, Dictionary<string, string[]> errors, CancellationToken ct)
-    {
-        foreach (var field in module.Blocks.SelectMany(b => b.Fields)
-                     .Where(f => f is { Status: FieldStatus.Active, Type: FieldType.Reference } && f.Config.Lookup?.LimitsTargets() == true))
-        {
-            var lookup = field.Config.Lookup!;
-            if (mirrored?.Contains(field.Key) == true || errors.ContainsKey(field.Key)) continue;
-            if (Id(values.GetValueOrDefault(field.Key)) is not { } id) continue;
-            var set = IsSelf(lookup) ? details?.FirstOrDefault(s => s.Child.Id == lookup.ModuleId) : null;
-            var changed = previous is null
-                || Changed(field.Key)
-                || lookup.OwnFieldIds().Select(LookupReader.KeyOfField).Any(Changed)
-                || set is not null && RowsAffected(set, lookup);
-            if (!changed) continue;
-            if (await AllowsAsync(module, field, values.GetValueOrDefault(field.Key), values, header, selfId,
-                    set?.FinalRows(), ct)) continue;
-            var title = await reader.VisibleTitleAsync(id, ct);
-            errors[field.Key] =
-            [
-                MessageRef.Of(MessageText.LookupNotCandidate,
-                        string.IsNullOrEmpty(title) ? id.ToString(CultureInfo.InvariantCulture) : title, field.LabelI18n)
-                    .Resolve(messages, locale.Current)
-            ];
-        }
-
-        bool Changed(string key) =>
-            LookupMatch.KeyOf(values.GetValueOrDefault(key)) != LookupMatch.KeyOf(previous?.GetValueOrDefault(key));
-    }
-
-    /// <summary>明細列有新增、刪除，或改了候選欄位。</summary>
-    private static bool RowsAffected(RecordService.DetailSet set, LookupConfig lookup)
-    {
-        var key = LookupReader.KeyOfField(lookup.CandidateFieldId!.Value);
-        return set.Changes.Any(c => c.Before is null || c.After is null
-            || LookupMatch.KeyOf(c.Before.GetValueOrDefault(key)) != LookupMatch.KeyOf(c.After.GetValueOrDefault(key)));
-    }
-
-    private static long? Id(JsonElement? value) =>
+    internal static long? Id(JsonElement? value) =>
         long.TryParse(LookupMatch.KeyOf(value), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 }

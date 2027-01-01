@@ -104,7 +104,7 @@ public class PreviewRowHandler(
         {
             if (field.Type == FieldType.Formula) patch[field.Key] = merged.GetValueOrDefault(field.Key);
             else if (system.Contains(field.Key)) patch[field.Key] = input.GetValueOrDefault(field.Key);
-            if (await scales.ResolveAsync(module, field, merged, headerValues, ct) is { } resolved) effective[field.Key] = resolved.Scale;
+            if (await scales.ResolveAsync(field, merged, headerValues, ct) is { } resolved) effective[field.Key] = resolved.Scale;
         }
 
         var shown = new Record { ModuleId = module.Id, ValuesJson = RecordValueProcessor.Serialize(patch.Where(kv => kv.Value is not null).ToDictionary()) };

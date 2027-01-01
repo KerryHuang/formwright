@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class DetailReader(IModuleRepository modules, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
     Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks,
-    WorkflowService.StateEditGate stateEdit, ScaleFromResolver scales, PlanService.PlanOutputText planOutputs)
+    WorkflowService.StateEditGate stateEdit, AmountScaleResponses scales, PlanService.PlanOutputText planOutputs)
 {
     /// <param name="header">表頭；讀者讀的（經 <see cref="IRecordGate"/> 的視圖）或寫入者剛寫的（<see cref="IRecordGate.Written"/>）。明細從它的視圖往下開，範圍跟著它。</param>
     /// <param name="action">授權明細用的動作：讀取是 Read，新增、修改的回應是 Add、Edit。</param>
@@ -76,7 +76,7 @@ public class DetailReader(IModuleRepository modules, IDynamicAccessGuard guard, 
             var responses = seen.Select(r => r.ToResponse(refs.GetValueOrDefault(r.Id))
                 with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r.SourceRow, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
             if (child.PlanKey is not null) responses = [.. await planOutputs.ApplyAsync(child, p, rows, responses, ct)];
-            responses = await scales.WithAmountScalesAsync(child, rows, responses, r => parentValues[owners[r.Id]], ct);
+            responses = await scales.WithAsync(child, rows, responses, r => parentValues[owners[r.Id]], ct);
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (rows.Count > 0 && !ModuleRelations.IsDetail(parent)
                 && await DetailWriter.ReadableDetailModulesAsync(modules, child, ct) is { Count: > 0 } subs)

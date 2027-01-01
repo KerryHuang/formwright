@@ -69,7 +69,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
                 r.Record.ModifiedTime ?? r.Record.CreatedTime,
                 lookup.ValueIsSelf ? JsonSerializer.SerializeToElement(r.Record.Id) : r.Values.GetValueOrDefault(KeyOfField(valueId))))
             .ToList();
-        return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date) : null;
+        return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date, hit.Id) : null;
     }
 
     /// <summary>查表列欄位 Id → 要等於的值；任一本模組（表頭、本筆）來源空白回 null。</summary>
@@ -151,5 +151,5 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
             ? date : null;
 }
 
-/// <summary>查表結果：值與那一列的日期（沒有 date 條件或取基準值時是 null）。</summary>
-public sealed record LookupHit(JsonElement? Value, DateOnly? Date);
+/// <summary>查表結果：值、那一列的日期（沒有 date 條件或取基準值時是 null）與那一列的 id（取基準值時是 null；要對外說明時用來判斷讀者看不看得到）。</summary>
+public sealed record LookupHit(JsonElement? Value, DateOnly? Date, long? RowId = null);

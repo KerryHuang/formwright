@@ -141,7 +141,7 @@ public class RollupRecalc(
             var children = (await records.ListByRefAsync(source.Id, record.Id.ToString(), ct))
                 .Select(c => (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(c.ValuesJson));
             if (RollupCalculator.Compute(rollup, sourceModule, children, today, userIds, registry) is { } v)
-                values[rollup.Key] = await scales.ResolveAsync(parent, rollup, values, null, ct) is { } limit
+                values[rollup.Key] = await scales.ResolveAsync(rollup, values, null, ct) is { } limit
                     ? References.ScaleFromResolver.Round(v, limit.Scale) : v;
             else values.Remove(rollup.Key);
         }

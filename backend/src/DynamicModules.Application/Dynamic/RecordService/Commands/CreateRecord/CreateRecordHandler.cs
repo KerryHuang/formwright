@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord
 public class CreateRecordHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ReferenceProviderRegistry providers, DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordCreator creator,
-    IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, ScaleFromResolver scales,
+    IDatabaseErrors databaseErrors, LookupHints hints, PeriodLockService.PeriodLockGuard periodLock, AmountScaleResponses scales,
     PlanService.PlanWritePermit planPermit, ISystemIdentity system, IServiceProvider services, Common.Visibility.IRecordGate gate)
     : IRequestHandler<CreateRecordRequest, ServiceResult>
 {
@@ -83,7 +83,7 @@ public class CreateRecordHandler(
     {
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         var written = gate.Written(module, perms, record);
-        return ServiceResult.Created(await scales.WithAmountScalesAsync(module, record, written.ToResponse(shown.GetValueOrDefault(record.Id))
+        return ServiceResult.Created(await scales.WithAsync(module, record, written.ToResponse(shown.GetValueOrDefault(record.Id))
             with { Details = await detailReader.ReadAsync(written, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) }, null, ct));
     }
 
