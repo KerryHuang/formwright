@@ -17,7 +17,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// <summary>
 /// 內建銷售訂單「變更中」與生產「訂單確認建工令」的變更調和（s2f 設計 §6.2、§9.2）。
 /// </summary>
-public class OrderAmendTests : OrderWorkorderKit
+public partial class OrderAmendTests : OrderWorkorderKit
 {
     private async Task<string> StatusValueAsync(string label) => await _sales.OptionAsync(R.Order, "狀態", label);
 
@@ -196,6 +196,7 @@ public class OrderAmendTests : OrderWorkorderKit
     public async Task ZeroQty_DraftCancelled_ReleasedNotified()   // T-F14
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10, 10);
+        PlannerReadsOrders();
         await ReleaseAsync(wos[1]);
         await AmendAsync(order, Qty(lines[0], 0), Qty(lines[1], 0));
 
@@ -223,13 +224,14 @@ public class OrderAmendTests : OrderWorkorderKit
         await AmendAsync(order, Qty(lines[0], 12));
 
         (await WoAsync(wos[0])).GetProperty(w["工令數量"]).GetDecimal().Should().Be(6);
-        Notices().Should().ContainSingle().Which.Lines.Should().Equal($"{TitleOf(wos[0])}（草稿）：工令數量 10 → 12");
+        Notices().Should().ContainSingle().Which.Lines.Should().Equal($"{TitleOf(wos[0])}（草稿）：{HiddenChange}");   // 內建的生管看不到訂單（#618）
     }
 
     [Fact]
     public async Task ReleasedAndRunning_OneNoticeTwoLines()   // T-F16a
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10, 8);
+        PlannerReadsOrders();
         await ReleaseAsync(wos[0]);
         await ReleaseAsync(wos[1]);
         await _sales.MoveAsync(wos[1], R.Workorder, "狀態", "生產中");
@@ -246,6 +248,7 @@ public class OrderAmendTests : OrderWorkorderKit
     public async Task ZeroThenBack_NotRecreated_ReopenNotice()   // T-F16b
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        PlannerReadsOrders();
         await AmendAsync(order, Qty(lines[0], 0));
         (await WoStateAsync(wos[0])).Should().Be("已取消");
         Notices().Should().BeEmpty();
@@ -279,6 +282,7 @@ public class OrderAmendTests : OrderWorkorderKit
     {
         var qtys = Enumerable.Repeat(1m, 21).ToArray();
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(qtys);
+        PlannerReadsOrders();
         foreach (var wo in wos) await ReleaseAsync(wo);
         await AmendAsync(order, lines.Select(l => Qty(l, 2)).ToArray());
 

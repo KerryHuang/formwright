@@ -15,8 +15,10 @@ public abstract class OrderWorkorderKit : IDisposable
     private protected readonly R _sales;
     protected readonly HttpClient _admin;
 
-    protected OrderWorkorderKit()
+    /// <param name="configure">主機啟動前要換的設定（攔截器、服務）。</param>
+    protected OrderWorkorderKit(Action<TestApp>? configure = null)
     {
+        configure?.Invoke(_app);
         _sales = new R(_app);
         _admin = _sales.Admin;
     }

@@ -59,6 +59,7 @@ public static class DependencyInjection
         services.AddScoped<Common.Visibility.ScheduledRun>();
         services.AddScoped<Common.Visibility.ReaderContext>();
         services.AddScoped<Common.Visibility.IRecordGate, Common.Visibility.RecordGate>();
+        services.AddScoped<Common.Visibility.RecipientGates>();
         services.AddScoped<Dynamic.PolicyService.IPolicyReader, Dynamic.PolicyService.PolicyReader>();
         services.AddSingleton<Common.LocaleRegistry>();
         services.AddSingleton<Common.IInstalledLocales>(sp => sp.GetRequiredService<Common.LocaleRegistry>());

@@ -5,6 +5,7 @@ Common/Security/DynamicAccessGuard.cs	gate	-	安全邊界：狀態的可修改�
 Common/Security/RecordScopeCheck.cs	gate	-	範圍判斷的共用查詢，關卡與執行端都用
 Common/Security/WriteScopeCheck.cs	gate	-	寫入後確認記錄還在範圍內，只回拒絕與否
 Common/Visibility/RecordGate.cs	gate	-	讀者關卡本身
+Common/Visibility/RecipientGates.cs	gate	-	替通知收件人各開一個讀者關卡
 Dynamic/AllocationService/AllocationSourceInUseStage.cs	execute	-	佔用來源守衛照真實值判斷；訊息經關卡（U1）
 Dynamic/AllocationService/AvailabilityCalculator.cs	execute	-	可用量計算，只回數字給呼叫端
 Dynamic/AllocationService/AvailabilityQueries.cs	pending	U5	可用量查詢

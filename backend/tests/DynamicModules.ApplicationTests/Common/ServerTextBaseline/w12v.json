@@ -1,0 +1,26 @@
+{
+  "AmendNoticeTitleHidden": {
+    "zh-TW": "有單據變更已確認，以下{0}需要人工確認：",
+    "en-US": "A document change has been confirmed; the following {0} need manual review:",
+    "th": "มีการยืนยันการแก้ไขเอกสารแล้ว {0}ต่อไปนี้ต้องตรวจสอบด้วยตนเอง:",
+    "vi": "Một điều chỉnh chứng từ đã được xác nhận; các {0} sau cần kiểm tra thủ công:"
+  },
+  "AmendNoticeHiddenModule": {
+    "zh-TW": "單據",
+    "en-US": "documents",
+    "th": "เอกสาร",
+    "vi": "chứng từ"
+  },
+  "AmendNoticeHiddenRecord": {
+    "zh-TW": "沒有權限查看的單據",
+    "en-US": "Documents you do not have permission to view",
+    "th": "เอกสารที่คุณไม่มีสิทธิ์ดู",
+    "vi": "Chứng từ bạn không có quyền xem"
+  },
+  "AmendNoticeHiddenChange": {
+    "zh-TW": "沒有權限查看的變更",
+    "en-US": "changes you do not have permission to view",
+    "th": "การเปลี่ยนแปลงที่คุณไม่มีสิทธิ์ดู",
+    "vi": "thay đổi bạn không có quyền xem"
+  }
+}

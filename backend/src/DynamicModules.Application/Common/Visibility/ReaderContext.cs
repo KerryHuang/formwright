@@ -39,6 +39,9 @@ public sealed class ScheduledRun
 /// </summary>
 public sealed class ReaderContext(ICurrentUser user, ISystemIdentity system, ScheduledRun run)
 {
+    /// <summary>替指定的使用者判斷（<see cref="RecipientGates"/>）：不在系統身分、也不是排程的內部執行。</summary>
+    internal static ReaderContext Of(ICurrentUser user) => new(user, new SystemIdentity(), new ScheduledRun());
+
     /// <summary>以讀者的身分執行；讀不到時不執行、回預設值（null、false）。</summary>
     /// <param name="forMessage">組訊息用：排程的內部執行以完整權限判斷。讀資料用時排程同樣讀不到。</param>
     public async Task<T?> ReadAsync<T>(bool forMessage, Func<Task<T?>> read)

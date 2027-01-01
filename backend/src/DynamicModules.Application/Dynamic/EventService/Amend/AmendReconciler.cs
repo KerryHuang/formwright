@@ -50,7 +50,8 @@ public sealed class AmendReconciler(
         var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var setFields = amend.SetFieldIds.Where(targetFields.ContainsKey).Select(id => targetFields[id]).ToList();
         var beforeRun = run with { Source = amendment.Before.Header };
-        var notices = new List<MessageRef>();
+        var notices = new List<AmendNotice>();
+        var sets = (fx.Set ?? []).ToDictionary(s => s.To);
         var mark = journal.Entries.Count;
 
         applier.ForgetViaReads();   // 前面的自動動作可能改了參照目標（#587）
@@ -70,8 +71,8 @@ public sealed class AmendReconciler(
             if (gone)
             {
                 if (AmendDecision.Decide(true, true, qtyAfter, amend.CancelWhenZero is not null, false, false) == AmendAction.NotifyReopen)
-                    notices.Add(MessageRef.Of(MessageText.AmendNoticeReopen, change.Seq, target.NameI18n,
-                        targetRecord?.Title ?? fact.TargetRecordId.ToString(CultureInfo.InvariantCulture)));
+                    notices.Add(new AmendNotice(fact.TargetRecordId, change.Seq,
+                        targetValues is null ? null : StateLabel(target, target.Workflow?.StateOf(targetValues) ?? target.Workflow?.InitialOptionId), []));
                 continue;
             }
 
@@ -99,11 +100,11 @@ public sealed class AmendReconciler(
                     break;
                 case AmendAction.NotifyChange:
                     var changes = setFields.Where(f => !Same(f, oldValues.GetValueOrDefault(f.Key), newValues.GetValueOrDefault(f.Key)))
-                        .Select(f => MessageRef.Of(MessageText.AmendNoticeChange, f.LabelI18n, Text(oldValues.GetValueOrDefault(f.Key)), Text(newValues.GetValueOrDefault(f.Key))))
+                        .Select(f => new AmendNoticeChange(f, Text(oldValues.GetValueOrDefault(f.Key)), Text(newValues.GetValueOrDefault(f.Key)),
+                            AmendInputs.Of(sets[f.Id], run.SourceModule, lineModule, [(beforeRun.Source, beforeRow.Values), (run.Source, lineAfter)])))
                         .ToList();
                     if (changes.Count == 0) break;   // 這次的修改不影響目標的欄位，沒有要人工確認的
-                    notices.Add(MessageRef.Of(MessageText.AmendNoticeItem, targetRecord!.Title ?? targetRecord.Id.ToString(CultureInfo.InvariantCulture),
-                        (object?)StateLabel(target, state) ?? "", new MessageJoin(MessageText.ListSeparator, changes)));
+                    notices.Add(new AmendNotice(fact.TargetRecordId, null, StateLabel(target, state), changes));
                     break;
             }
         }
@@ -113,8 +114,7 @@ public sealed class AmendReconciler(
 
         if (notices.Count > 0 && amend.NotifyGroupIds is { } groups)
         {
-            var source = await records.GetAsync(run.SourceRecordId, ct);
-            if (source is not null && !await notifier.NotifyAsync(run.SourceModule, source, amendment.Row.Seq, target, notices, groups, amendment.Row.Id, ct))
+            if (!await notifier.NotifyAsync(run.SourceModule, run.SourceRecordId, amendment.Row.Seq, lineModule, target, notices, groups, amendment.Row.Id, ct))
                 scope.MarkNotifyGroupsEmpty(run.SourceRecordId);
             await uow.CommitAsync(ct);
         }
