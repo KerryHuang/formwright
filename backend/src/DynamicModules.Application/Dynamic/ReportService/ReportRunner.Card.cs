@@ -17,6 +17,7 @@ public partial class ReportRunner
     /// </summary>
     public async Task<ReportResult> RunCardAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
     {
+        o = Granted(o);
         var first = d.Measures.FirstOrDefault();
         if (d.Subtotals) o = o with { TopN = null, Cumulative = false };
         // 卡片的前 N 名取代報表的前 N 名：報表層先不截斷，下面用卡片的 N 重排
@@ -75,7 +76,7 @@ public partial class ReportRunner
         var weekStart = PolicyCatalog.WeekStartOf(await policies.ChoiceAsync(PolicyCatalog.CalendarWeekStart, null, ct));
         foreach (var window in ReportCardMath.PreviousWindows(range, basis, periods, weekStart, await FiscalStartMonthAsync(ct)))
         {
-            var run = await RunCoreAsync(d, new ReportRunOptions(null, null, o.Locale, Window: window), ct);
+            var run = await RunCoreAsync(d, new ReportRunOptions(null, null, o.Locale, Window: window, ForExport: o.ForExport, Grants: o.Grants), ct);
             if (run.State is not ("ok" or "empty")) return null;
             if (Value(run.Total) is { } value) previous.Add(value);
         }

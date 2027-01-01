@@ -118,10 +118,14 @@ public partial class ReportRunner(
 
     public async Task<ReportResult> RunAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct)
     {
+        o = Granted(o);
         var probe = await DecimalsProbeAsync(d, o, ct);
         var result = await RunCoreAsync(d, o, ct, probe);
         return probe is null ? result : await WithAmountDecimalsAsync(d, o, result, probe, ct);
     }
+
+    /// <summary>這次執行共用一份授權；探測位數、累計分母、前期比較的內部重跑都帶著它。</summary>
+    private ReportRunOptions Granted(ReportRunOptions o) => o.Grants is null ? o with { Grants = new ReportGrants(guard, o.ForExport) } : o;
 
     /// <summary>報表本體；<see cref="RunAsync"/> 之後再補金額位數。只要數字的內部重跑（比較期間、累計分母、位數探測）直接呼叫這支。</summary>
     private async Task<ReportResult> RunCoreAsync(ReportDefinition d, ReportRunOptions o, CancellationToken ct, DecimalsProbe? probe = null)
@@ -190,19 +194,8 @@ public partial class ReportRunner(
         }
 
         // 2. 模組 Read；匯出時資料範圍同時要符合 PrintExport（共用主檔逐動作範圍，審查必修 2）
-        // 每個模組一次執行只授權一次：帶出目標、條件檢查與格子的標題解析用同一份
-        var known = new Dictionary<long, (EffectivePermissions? Read, EffectivePermissions? Export)>();
-        async Task<(EffectivePermissions? Read, EffectivePermissions? Export)> AccessAsync(Module module, Module? parent)
-        {
-            if (known.TryGetValue(module.Id, out var hit)) return hit;
-            return known[module.Id] = o.ForExport ? await guard.AuthorizeReadAndExportAsync(parent, module, ct)
-                : ((parent is null ? await guard.AuthorizeAsync(module, PermissionAction.Read, ct) : await guard.AuthorizeDetailAsync(parent, module, PermissionAction.Read, ct)).Permissions, null);
-        }
-        async Task<EffectivePermissions?> ReadableAsync(Module module, Module? parent = null)
-        {
-            var (read, export) = await AccessAsync(module, parent);
-            return !o.ForExport || read is null ? read : export is null ? null : read.Within(export);
-        }
+        // 每個模組一次執行只授權一次：匯出前的檢查、帶出目標、條件檢查與格子的標題解析用同一份
+        Task<EffectivePermissions?> ReadableAsync(Module module, Module? parent = null) => o.Grants!.ReadableAsync(module, parent, ct);
         // 明細或子表：授權取自根表頭，逐層都要讀得到（匯出時各層都含 PrintExport）；任一層不存在、停用或讀不到回 null
         // 每個明細模組一次執行只授權一次：條件檢查、帶出目標與格子的標題解析（BuildCellsAsync）用同一份
         var chains = new Dictionary<string, DetailAccess?>();
@@ -212,14 +205,13 @@ public partial class ReportRunner(
             return chains[detail.Key] = await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
                 && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? new DetailAccess(chain, layers) : null;
         }
-        // 格子的參照標題：明細與子表同上；一般模組匯出時同樣不超出列印匯出的範圍，完全沒有列印匯出權的目標只看讀取
-        // （DetailChain.ReadForExport，和記錄匯出、列印一致；拿它當條件的報表在下面整張擋下）
+        // 格子的參照標題：明細與子表同上；一般模組匯出時要在讀取與列印匯出的交集內。沒有列印匯出權就看不到，
+        // 不走單據匯出只看讀取的退回（T-26 只用在單據匯出與列印；報表匯出前已整張擋下）
         async Task<DetailAccess?> TitleAccessAsync(Module target)
         {
             if (ModuleRelations.IsDetail(target)) return await ReadableChainAsync(target);
-            var (read, export) = await AccessAsync(target, null);
-            return read is null || await DetailChain.OfAsync(target, _ => Task.FromResult<Module?>(null)) is not { } chain ? null
-                : new DetailAccess(chain, [DetailChain.ReadForExport(read, export)]);
+            return await ReadableAsync(target) is not { } perms || await DetailChain.OfAsync(target, _ => Task.FromResult<Module?>(null)) is not { } chain ? null
+                : new DetailAccess(chain, [perms]);
         }
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));

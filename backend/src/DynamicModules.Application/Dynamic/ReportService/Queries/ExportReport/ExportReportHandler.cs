@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport;
 /// 有明細欄位就匯出明細，否則匯出分組表（最後一列總計）。帶報表頁目前的期間與部門篩選（與畫面一致）。
 /// </summary>
 public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader, ReportRunner runner, IBusinessTime time, ReportLimitReader limitReader,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IDynamicAccessGuard guard)
     : IRequestHandler<ExportReportRequest, ServiceResult>
 {
     private const string XlsxType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -29,12 +29,14 @@ public class ExportReportHandler(ReportAccess access, ReportModuleLoader loader,
             return ServiceResult.Invalid(ReportRules.ToErrors("range", [rangeError]));
 
         var definition = ReportDefinition.Parse(report.DefinitionJson);
-        var (set, denied) = await loader.LoadAsync(definition, PermissionAction.PrintExport, ct);
+        // 檢查能不能匯出與取數用同一份授權：分兩次問，中間列印匯出權被收回時，標題會改走只看讀取範圍的判斷
+        var grants = new ReportGrants(guard, forExport: true);
+        var (set, denied) = await loader.LoadAsync(definition, PermissionAction.PrintExport, ct, grants: grants);
         if (set is null) return denied!;
 
         // 載入時只驗了有沒有 PrintExport；資料範圍交給 runner 同時套用讀取與列印匯出的範圍（審查必修 2）
         var result = await runner.RunAsync(definition, new ReportRunOptions(request.Range, null, request.Locale, ForExport: true,
-            DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments), ct);
+            DepartmentIds: request.DepartmentIds, IncludeSubDepartments: request.IncludeSubDepartments, Grants: grants), ct);
         if (result.State is not ("ok" or "empty"))
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["report"] = [result.Message ?? result.State] });
 

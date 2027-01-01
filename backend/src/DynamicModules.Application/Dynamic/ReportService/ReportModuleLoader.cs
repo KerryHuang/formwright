@@ -21,9 +21,11 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
     /// 任何涉及的模組沒有 <paramref name="action"/> 權限就回 Denied。<paramref name="lenient"/> 時改為逐模組判斷：沒權限的模組不放進結果，
     /// 一併載入直接參照欄位的目標，且停用欄位的目標也載入（用於依觀看者遮蔽定義：停用不改變看得到什麼）。匯出時直接參照欄位的目標同樣要有 PrintExport，否則報表會繞過匯出權限。
     /// </summary>
+    /// <param name="grants">匯出時和取數共用的授權；沒給（只判斷能不能匯出）就自己建一份。</param>
     public async Task<(ReportModuleSet? Set, ServiceResult? Denied)> LoadAsync(
-        ReportDefinition d, PermissionAction action, CancellationToken ct, bool lenient = false)
+        ReportDefinition d, PermissionAction action, CancellationToken ct, bool lenient = false, ReportGrants? grants = null)
     {
+        var export = action != PermissionAction.PrintExport ? null : grants ?? new ReportGrants(guard, forExport: true);
         // 任務資料來源：虛擬模組，權限照任務可見範圍（載入時套），不看動作與 lenient（驗證、遮蔽、匯出都走這裡）
         if (ReportDatasets.IsTask(d.Dataset))
             return (new ReportModuleSet(new ReportSide(await taskReports.CatalogAsync(d.Dataset!, ct), TaskReportSource.Permissions), null,
@@ -34,7 +36,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         ReportSide? mainSide = null;
         if (main is not null)
         {
-            var access = await guard.AuthorizeAsync(main, action, ct);
+            var access = await AccessAsync(main, null, action, export, ct);
             if (access.Permissions is null && !lenient) return (null, access.Denied);
             if (access.Permissions is not null) mainSide = new ReportSide(main, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, main, rollupSources, ct));
         }
@@ -48,9 +50,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
                 parent = parentKey == main?.Key ? main : await ActiveAsync(parentKey, ct);
             if (parent is not null || ModuleRelations.ParentKeyOf(child) is null)
             {
-                var access = parent is null
-                    ? await guard.AuthorizeAsync(child, action, ct)
-                    : await guard.AuthorizeDetailAsync(parent, child, action, ct);
+                var access = await AccessAsync(child, parent, action, export, ct);
                 if (access.Permissions is null && !lenient) return (null, access.Denied);
                 if (access.Permissions is not null) childSide = new ReportSide(child, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct));
             }
@@ -62,7 +62,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
             if (targets.ContainsKey(key) || await ActiveAsync(key, ct) is not { } module) return null;
             // 目標是明細或子表（經明細追溯參照）時依根表頭授權（#539 修正第二、三輪，同 ReportRunner）：根表頭與其下每一層都要有權限，
             // 欄位遮罩用目標那一層 AuthorizeDetailAsync 的結果；任一層不存在或停用當成沒有權限
-            var access = await TargetAccessAsync(module, action, ct);
+            var access = await TargetAccessAsync(module, action, export, ct);
             if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
             return access.Permissions is null && !lenient ? access.Denied : null;
         }
@@ -86,14 +86,20 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         return (new ReportModuleSet(mainSide, childSide, targets), null);
     }
 
-    private async Task<AccessResult> TargetAccessAsync(Module module, PermissionAction action, CancellationToken ct)
+    private async Task<AccessResult> AccessAsync(Module module, Module? parent, PermissionAction action, ReportGrants? export, CancellationToken ct)
     {
-        if (!ModuleRelations.IsDetail(module)) return await guard.AuthorizeAsync(module, action, ct);
+        if (export is not null) return await export.ExportAsync(module, parent, ct) is { } perms ? new AccessResult(perms, null) : new AccessResult(null, ServiceResult.Forbidden());
+        return parent is null ? await guard.AuthorizeAsync(module, action, ct) : await guard.AuthorizeDetailAsync(parent, module, action, ct);
+    }
+
+    private async Task<AccessResult> TargetAccessAsync(Module module, PermissionAction action, ReportGrants? export, CancellationToken ct)
+    {
+        if (!ModuleRelations.IsDetail(module)) return await AccessAsync(module, null, action, export, ct);
         if (await DetailChain.OfAsync(module, k => ActiveAsync(k, ct)) is not { } chain) return new AccessResult(null, ServiceResult.Forbidden());
         AccessResult? last = null;
         var layers = await chain.AuthorizeAsync(
-            async root => (last = await guard.AuthorizeAsync(root, action, ct)).Permissions,
-            async (parent, layer) => (last = await guard.AuthorizeDetailAsync(parent, layer, action, ct)).Permissions);
+            async root => (last = await AccessAsync(root, null, action, export, ct)).Permissions,
+            async (parent, layer) => (last = await AccessAsync(layer, parent, action, export, ct)).Permissions);
         return layers is null ? last! : new AccessResult(layers[^1], null);
     }
 
