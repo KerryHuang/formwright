@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
@@ -87,6 +88,76 @@ public abstract partial class PlanMrpTests
             (await RejectedAsync(await PostMrpAsync(runner), HttpStatusCode.Forbidden, Forbidden)).Should().NotContain("「報工」的讀取").And.NotContain("「工令」的讀取").And.Contain("「庫存異動」的讀取");
         }
 
+        /// <summary>
+        /// 證明不了舊紀錄沒算過這個來源就遮住（D-110）：來源改掛一個還沒裝過的整合、又用夥伴沒有的日期欄位時，宣告看起來像「從沒開過」，
+        /// 但同一個夥伴經另一個整合計入過。銷售真的從沒開過的公司不受影響，合計照看。
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task TP60_RehungSource_StaysHidden(bool counted)   // T-P60、D-110
+        {
+            const string reader = "sales03";
+            await OpenMrpAsync(sales: counted);
+            var (top, leg) = (await MakeAsync("邊桌"), await BuyAsync("桌腳"));
+            await BomAsync(top, 1, (leg, 2, 0));
+            if (counted) await OrderAsync((leg, 4321, "2027-01-15"));
+            else await WorkorderAsync(top, 3);
+            var run = await MrpAsync();
+            if (counted) await Rig.CloseAsync("sales");
+            Db(db =>
+            {
+                var app = db.Set<App>().Single(a => a.Key == "production");
+                var integrations = JsonNode.Parse(app.IntegrationsJson!)!.AsArray();
+                var other = integrations.Single(g => (string?)g!["code"] == "fromSales")!.DeepClone();
+                other["code"] = "orders";
+                other["fields"] = new JsonArray();
+                integrations.Add(other);
+                app.IntegrationsJson = integrations.ToJsonString();
+                db.Add(new AppIntegration { AppId = app.Id, Code = "orders", Enabled = true, Status = DynamicModules.Application.Dynamic.AppService.Integrations.IntegrationStatus.Waiting });
+                var plans = JsonNode.Parse(app.PlansJson!)!;
+                var orders = plans[0]!["demand"]![0]!;
+                (orders["integration"], orders["date"]) = ("orders", new JsonArray("sales/order-line.promisedDate"));
+                app.PlansJson = plans.ToJsonString();
+                return db.SaveForTests();
+            });
+            var group = await GroupAsync("只看 MRP 結果", reader);
+            foreach (var source in new[] { Mrp, Pr, Po, "inv-move", Wo, "prod-report" }) await GrantAsync(source, group, ["read"]);
+
+            var seen = (await ReadMrpAsync(run.Id, App.AsUser(reader))).Rows[leg];
+            if (counted) seen.Should().BeEquivalentTo(new { Demand = (decimal?)null, Net = (decimal?)null, Total = 0m });
+            else seen.Should().BeEquivalentTo(new { Demand = 6m, Net = 6m, Total = 0m });
+        }
+
+        /// <summary>有執行紀錄後，需求來源不能改掛別的整合、也不能改日期欄位，預覽與直接套用都擋。</summary>
+        [Fact]
+        public async Task TP51_DemandSource_CannotBeRehung_OnceRunsExist()   // T-P51、D-98
+        {
+            await OpenMrpAsync();
+            await OrderAsync((await BuyAsync("桌腳"), 3, "2027-01-15"));
+            await MrpAsync();
+            var n = 0;
+            foreach (var (what, change) in new (string, Action<JsonNode>)[]
+                     {
+                         ("改掛另一個整合", p =>
+                         {
+                             var other = p["integrations"]!.AsArray().Single(g => (string?)g!["code"] == "fromSales")!.DeepClone();
+                             (other["code"], other["fields"]) = ("orders", new JsonArray());
+                             foreach (var k in new[] { "events", "checks", "traceTotals", "conversions", "grants", "printTemplates" }) other.AsObject().Remove(k);
+                             p["integrations"]!.AsArray().Add(other);
+                             p["plans"]![0]!["demand"]![0]!["integration"] = "orders";
+                         }),
+                         ("改日期欄位", p => p["plans"]![0]!["demand"]![1]!["date"]!.AsArray().RemoveAt(0)),
+                     })
+            {
+                Restart($"9.9.{++n}", change, "production");
+                var preview = await PreviewAsync("production");
+                preview.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("code").GetString()).Should().Contain("planRunLog", what);
+                var forced = await Admin.PostAsJsonAsync($"{Base}/apps/production/upgrade", new { token = preview.GetProperty("token").GetString(), items = Array.Empty<string>() });
+                forced.IsSuccessStatusCode.Should().BeFalse(what + "：不看預覽直接套用也要擋");
+            }
+        }
+
         /// <summary>執行頁拿得到兩條給權限的路與手冊連結（D-119）；沒宣告連結的計畫不給。</summary>
         [Fact]
         public async Task TP36_Schema_CarriesTheGuide()   // T-P36、設計 §10.4
@@ -96,7 +167,16 @@ public abstract partial class PlanMrpTests
             await MembersAsync("生管組", Planner);
             var plan = (await JsonOf(await App.AsUser(Planner).GetAsync($"{Base}/modules/{Mrp}/schema"))).GetProperty("plan");
             plan.GetProperty("guide").GetString().Should().StartWith("https://").And.Contain("docs/manual.md#");
-            plan.GetProperty("hint").GetProperty("zh-TW").GetString().Should().ContainAll("銷售查詢", "採購主管", "庫存採購", "自建");
+            // 四語都要寫兩條路，和加進既有群組會多拿到什麼：看到金額、可以改倉庫
+            var hint = plan.GetProperty("hint");
+            foreach (var (code, parts) in new Dictionary<string, string[]>
+                     {
+                         ["zh-TW"] = ["銷售查詢", "採購主管", "庫存採購", "金額", "倉庫", "自建"],
+                         ["en-US"] = ["Sales viewer", "Purchasing manager", "Inventory buyer", "amounts", "warehouses", "custom group"],
+                         ["th"] = ["ผู้ดูข้อมูลการขาย", "ผู้จัดการการจัดซื้อ", "ฝ่ายจัดซื้อคลังสินค้า", "จำนวนเงิน", "คลัง", "สร้างกลุ่ม"],
+                         ["vi"] = ["Tra cứu Bán hàng", "Quản lý Mua hàng", "Mua hàng Kho hàng", "số tiền", "kho", "tự tạo nhóm"],
+                     })
+                hint.GetProperty(code).GetString().Should().ContainAll(parts).And.Subject!.Length.Should().BeLessThanOrEqualTo(200, code);
             (await JsonOf(await Admin.GetAsync($"{Base}/modules/{Run}/schema"))).GetProperty("plan").TryGetProperty("guide", out _).Should().BeFalse();
         }
 
@@ -196,12 +276,12 @@ public abstract partial class PlanMrpTests
             var labels = await KeysAsync(MrpLine);
             foreach (var url in new[] { $"{Base}/modules/{Mrp}/export?format=csv", $"{Base}/modules/{Mrp}/records/paged?currentPage=1&pagesSize=50", $"{Base}/records/{run.Id}/history" })
                 R.Text(await OkAsync(await c.GetAsync(url))).Should().NotContain(run.Rows[leg].Doc);
-            var hidden = JsonSerializer.Serialize(new { field = FieldId(labels["在途採購"]), op = "eq", value = 0 });
-            (await c.GetAsync($"{Base}/modules/{MrpLine}/records/paged?currentPage=1&pagesSize=50&filter={Uri.EscapeDataString(hidden)}")).IsSuccessStatusCode.Should().BeFalse("看不到的數字不能拿來篩選");
+            (await LineReportAsync(Planner, ["處理結果"], ("在途採購", 0))).Status.Should().BeOneOf([HttpStatusCode.BadRequest, HttpStatusCode.Forbidden], "看不到的數字不能拿來篩選");
 
             await MembersAsync("請購人員", Planner);
             await MrpGroupAsync();
             (await ReadMrpAsync(run.Id, c)).Rows[leg].Should().BeEquivalentTo(run.Rows[leg]);
+            (await LineReportAsync(Planner, ["處理結果"], ("在途採購", 0))).Status.Should().Be(HttpStatusCode.OK, "看得到之後就能篩選");
         }
 
         /// <summary>
@@ -230,22 +310,22 @@ public abstract partial class PlanMrpTests
             var group = await GroupAsync("只看 MRP 結果", reader);
             await GrantAsync(Mrp, group, ["read", "printExport"]);
             foreach (var source in new[] { R.Order, Pr, Po, "inv-move", Wo, "prod-report" }) await GrantAsync(source, group, ["read"]);
-            async Task<string> ReportAsync()
-            {
-                object Ref(string label) => new { source = "child", fieldId = FieldId(labels[label]), viaFieldId = (long?)null };
-                var c = App.AsUser(reader);
-                var body = new Dictionary<string, object?>
-                {
-                    ["version"] = 1, ["mainModuleKey"] = Mrp, ["child"] = new { moduleKey = MrpLine, linkFieldId = FieldId(labels["MRP 執行"]) }, ["columns"] = new[] { Ref("總需求"), Ref("供給合計"), Ref("淨需求") },
-                    ["groups"] = Array.Empty<object>(), ["measures"] = Array.Empty<object>(), ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null,
-                    ["sort"] = Array.Empty<object>(), ["viz"] = "table",
-                };
-                return R.Text(await (await c.PostAsJsonAsync($"{Base}/reports/preview", body)).Content.ReadAsStringAsync());
-            }
+            // 明細模組沒有自己的列表、匯出與 MCP 查詢，誰查都一樣；數字只從下面這幾個出口出去
+            foreach (var path in new[] { "records/paged?currentPage=1&pagesSize=50", "export?format=csv" })
+                (await Admin.GetAsync($"{Base}/modules/{MrpLine}/{path}")).StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            string[] carrying = ["record", "print", "mcp get_record"], numbers = ["總需求", "供給合計", "淨需求"];
 
             var c = App.AsUser(reader);
             (await ReadMrpAsync(run.Id, c)).Rows[unset].Net.Should().Be(3087m, "兩邊都讀得到就看得到");
-            (await ReportAsync()).Should().Contain("3087", "測試前提：報表列得出這一欄");
+            var report = await LineReportAsync(reader, numbers);
+            report.Status.Should().Be(HttpStatusCode.OK, report.Text);
+            report.Text.Should().Contain("3087", "測試前提：報表列得出這一欄");
+            report = await LineReportAsync(reader, ["處理結果"], ("淨需求", 3000));
+            report.Status.Should().Be(HttpStatusCode.OK, $"測試前提：撤權前可以拿來篩選 {report.Text}");
+            var before = await EverywhereAsync(reader, run.Id, Mrp);
+            foreach (var name in carrying)
+                before[name].Replace(",", "").Should().Contain("3087", $"測試前提：撤權前 {name} 看得到")
+                    .And.Contain(side == "需求" ? "4321" : "1234", $"測試前提：撤權前 {name} 看得到");
 
             await GrantAsync(side == "需求" ? R.Order : "inv-move", group, []);
             string[] secret = side == "需求" ? ["3087", "3,087", "4321", "4,321"] : ["3087", "3,087", "1234", "1,234"];
@@ -253,11 +333,30 @@ public abstract partial class PlanMrpTests
             {
                 Demand = side == "需求" ? (decimal?)null : 4321m, Total = side == "需求" ? 1234m : (decimal?)null, Net = (decimal?)null, Outcome = "供應方式未設定",
             });
-            foreach (var (name, text) in (await EverywhereAsync(reader, run.Id, Mrp)).Append(new("report", await ReportAsync())))
+            foreach (var (name, text) in await EverywhereAsync(reader, run.Id, Mrp))   // 每個出口都要是成功的回應，不是剛好不含數字的錯誤
                 foreach (var number in secret) text.Should().NotContain(number, name);
+            // 報表整份不給：欄位對這個人不存在，指名是看不到的欄位，不帶任何數字
+            foreach (var (columns, filter) in new (string[], (string, decimal)?)[] { (numbers, null), (["處理結果"], ("淨需求", 3000)) })
+            {
+                report = await LineReportAsync(reader, columns, filter);
+                report.Status.Should().BeOneOf([HttpStatusCode.BadRequest, HttpStatusCode.Forbidden], report.Text);
+                foreach (var number in secret) report.Text.Should().NotContain(number, "report");
+            }
             (await OkAsync(await c.GetAsync($"{Base}/modules/{Mrp}/schema"))).Should().NotContain("淨需求");
-            var filter = JsonSerializer.Serialize(new { field = FieldId(labels["淨需求"]), op = "gt", value = 3000 });
-            (await c.GetAsync($"{Base}/modules/{MrpLine}/records/paged?currentPage=1&pagesSize=50&filter={Uri.EscapeDataString(filter)}")).IsSuccessStatusCode.Should().BeFalse("看不到的數字不能拿來篩選");
+        }
+
+        /// <summary>這個人用結果明細當子模組跑一份報表；篩選是「大於等於」。</summary>
+        private async Task<(HttpStatusCode Status, string Text)> LineReportAsync(string user, string[] columns, (string Label, decimal Value)? filter = null)
+        {
+            var labels = await KeysAsync(MrpLine);
+            object Ref(string label) => new { source = "child", fieldId = FieldId(labels[label]), viaFieldId = (long?)null };
+            var res = await App.AsUser(user).PostAsJsonAsync($"{Base}/reports/preview", new Dictionary<string, object?>
+            {
+                ["version"] = 1, ["mainModuleKey"] = Mrp, ["child"] = new { moduleKey = MrpLine, linkFieldId = FieldId(labels["MRP 執行"]) }, ["columns"] = columns.Select(Ref).ToArray(),
+                ["groups"] = Array.Empty<object>(), ["measures"] = Array.Empty<object>(), ["filters"] = filter is { } f ? [new { field = Ref(f.Label), op = "gte", value = f.Value }] : Array.Empty<object>(),
+                ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+            });
+            return (res.StatusCode, R.Text(await res.Content.ReadAsStringAsync()));
         }
 
         /// <summary>T-P38 第 5 步：刪掉只被「為訂單」指到的訂單，草稿與已發放的工令都只清空那個欄位，預留照舊。</summary>

@@ -14,7 +14,10 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 public sealed record PlanReference(
     string Key, I18nText Name, IReadOnlySet<long> FieldIds, IReadOnlySet<long> Indexed, IReadOnlySet<long> OptionIds, IReadOnlySet<long> ModuleIds, IReadOnlySet<long> Protected, long? LogModuleId)
 {
-    /// <summary>經整合引用的夥伴欄位：單獨停用、刪除照樣擋，但夥伴的模組整個移除時不算（計畫之後略過那個來源，或指名它不可用）。</summary>
+    /// <summary>
+    /// 只為了夥伴才引用的欄位（D-121）：夥伴的來源，以及標了整合的帶值與來源記錄（含整合加在計畫自己模組上的）。單獨停用、刪除照樣擋，
+    /// 但夥伴整個移除時不算：計畫之後照「沒開這個夥伴」執行，或指名它不可用。同一個欄位另有必要用途的不在裡面。
+    /// </summary>
     public IReadOnlySet<long> Partner { get; init; } = new HashSet<long>();
 }
 
@@ -46,34 +49,46 @@ public class PlanFieldGuard(IAppRepository apps, IModuleRepository modules)
                 }
                 return ids;
             }
+            async Task<HashSet<long>> FieldsAsync(AppPlan plan)
+            {
+                var from = plan.Supply.Concat(plan.Demand ?? []).ToList();
+                var ids = await Ids(SymbolsOf(plan).Fields, b => b.Fields);
+                ids.UnionWith((await StatesAsync(app, from, all, async a => (await Of(a)).Options, ct)).Fields);
+                ids.UnionWith(await Ids(await RowSymbolsAsync(app, from, all, ct), b => b.Fields));
+                return ids;
+            }
             foreach (var plan in PlanDeclarations.Parse(app.PlansJson))
             {
-                var (fields, options) = SymbolsOf(plan);
+                var (_, options) = SymbolsOf(plan);
                 var log = plan.RunLog;
                 long? Module(string? code) => app.Modules.FirstOrDefault(m => m.Code == code)?.ModuleId;
                 var sources = plan.Supply.Concat(plan.Demand ?? []).ToList();
-                var (stateFields, states) = await StatesAsync(app, sources, all, async a => (await Of(a)).Options, ct);
-                var rows = await Ids(await RowSymbolsAsync(app, sources, all, ct), b => b.Fields);
-                var partner = (await StatesAsync(app, sources.Where(IsPartner).ToList(), all, async a => (await Of(a)).Options, ct)).Fields;
-                partner.UnionWith(await Ids(await RowSymbolsAsync(app, sources.Where(IsPartner).ToList(), all, ct), b => b.Fields));
-                partner.UnionWith(await Ids(sources.Where(IsPartner).SelectMany(s => new[] { s.Subject, s.Qty }).OfType<string>(), b => b.Fields));
-                result.Add(new PlanReference(PlanDeclarations.KeyOf(app.Key, plan.Code), plan.Name, (await Ids(fields, b => b.Fields)).Concat(stateFields).Concat(rows).ToHashSet(),
+                var (_, states) = await StatesAsync(app, sources, all, async a => (await Of(a)).Options, ct);
+                var fields = await FieldsAsync(plan);
+                result.Add(new PlanReference(PlanDeclarations.KeyOf(app.Key, plan.Code), plan.Name, fields,
                     await Ids(sources.SelectMany(s => new[] { s.Subject, s.Qty }).OfType<string>(), b => b.Fields), (await Ids(options, b => b.Options)).Concat(states).ToHashSet(),
                     new[] { log.Module, log.Lines }.Concat(sources.Select(s => s.Module)).Concat(plan.Outputs.SelectMany(o => new[] { o.Target, o.Lines })).Select(Module).OfType<long>().ToHashSet(),
-                    await Ids([log.Note, .. PlanCatalog.MaskedSymbols(log)], b => b.Fields), Module(log.Module)) { Partner = partner });
+                    await Ids([log.Note, .. PlanCatalog.MaskedSymbols(log)], b => b.Fields), Module(log.Module)) { Partner = fields.Except(await FieldsAsync(WithoutPartners(plan))).ToHashSet() });
             }
             // 替夥伴的計畫加的產出：保護同自己的產出；跟著目標模組一起移除時不算
             foreach (var g in IntegrationRegistry.Readable(app).Where(g => g.PlanOutputs is { Count: > 0 }))
                 foreach (var o in g.PlanOutputs!)
                 {
-                    var (fields, options) = (new List<string?>(), new List<string>());
+                    var (fields, options, needed) = (new List<string?>(), new List<string>(), new List<string?>());
                     OutputSymbols(o, fields);
+                    OutputSymbols(WithoutPartners(o), needed);
                     // 條件裡的欄位在計畫的對象上，寫法已帶模組；只補選項要的模組
                     var subject = (o.LineSet ?? []).Concat(o.Set ?? []).FirstOrDefault(s => s.From.Contains('.') && !s.From.StartsWith('$')) is { } any ? TemplateQualified.ModuleOf(any.From) : null;
-                    if (o.When is { } when) ConditionSymbols(when, subject ?? "", fields, options);
+                    if (o.When is { } when)
+                    {
+                        ConditionSymbols(when, subject ?? "", fields, options);
+                        ConditionSymbols(when, subject ?? "", needed, []);
+                    }
                     long? Module(string? code) => app.Modules.FirstOrDefault(m => m.Code == code)?.ModuleId;
-                    result.Add(new PlanReference($"{app.Key}/{g.Code}.{o.Code}", g.Name, await Ids(fields.OfType<string>(), b => b.Fields), new HashSet<long>(),
-                        await Ids(options, b => b.Options), new[] { o.Target, o.Lines }.Select(Module).OfType<long>().ToHashSet(), new HashSet<long>(), Module(o.Target)));
+                    var ids = await Ids(fields.OfType<string>(), b => b.Fields);
+                    result.Add(new PlanReference($"{app.Key}/{g.Code}.{o.Code}", g.Name, ids, new HashSet<long>(),
+                        await Ids(options, b => b.Options), new[] { o.Target, o.Lines }.Select(Module).OfType<long>().ToHashSet(), new HashSet<long>(), Module(o.Target))
+                    { Partner = ids.Except(await Ids(needed.OfType<string>(), b => b.Fields)).ToHashSet() });
                 }
         }
         return result;
@@ -97,7 +112,18 @@ public class PlanFieldGuard(IAppRepository apps, IModuleRepository modules)
         return (fields, options);
     }
 
-    private static bool IsPartner(AppPlanSource s) => s.Module?.Contains('/') == true;
+    /// <summary>夥伴都沒開時還剩下的計畫：沒有夥伴的來源、沒有標整合的帶值與來源記錄。</summary>
+    private static AppPlan WithoutPartners(AppPlan p) => p with
+    {
+        Supply = p.Supply.Where(s => !IsPartner(s)).ToList(),
+        Demand = p.Demand?.Where(s => !IsPartner(s)).Select(s => s with { Origin = s.Origin?.Where(o => o.Integration is null).ToList() }).ToList(),
+        Outputs = p.Outputs.Select(WithoutPartners).ToList(),
+    };
+
+    private static AppPlanOutput WithoutPartners(AppPlanOutput o) =>
+        o with { Set = o.Set?.Where(s => s.Integration is null).ToList(), LineSet = o.LineSet?.Where(s => s.Integration is null).ToList() };
+
+    private static bool IsPartner(AppPlanSource s) => s.Integration is not null || s.Module?.Contains('/') == true;
 
     /// <summary>單據來源的表頭（沒有表頭就是自己）、它所屬的應用程式與在那裡的代號；模組不在了回 null。</summary>
     private async Task<(Module Header, App Owner, string? Code)?> HeaderAsync(App app, AppPlanSource s, IReadOnlyList<App> all, CancellationToken ct)

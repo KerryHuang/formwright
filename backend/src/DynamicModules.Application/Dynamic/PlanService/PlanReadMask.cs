@@ -49,13 +49,18 @@ public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, IA
     }
 
     /// <summary>
-    /// 夥伴從沒開過的來源沒有東西可以遮：它的整合沒有裝過，登記也從沒寫過（夥伴刪除時會改回沒裝過，但登記寫過，舊紀錄照樣遮）。
-    /// 不然沒開夥伴應用程式的客戶，連自己有權讀的合計都看不到。
+    /// 夥伴從沒開過的來源沒有東西可以遮；不然沒開夥伴應用程式的客戶，連自己有權讀的合計都看不到。
+    /// 要證明得了才算：和那個夥伴的每一個整合（不只這個來源現在掛的）都沒裝過、登記也從沒寫過，也沒有宣告已經不在的整合留著登記。
+    /// 夥伴移除時會改回沒裝過，但登記寫過，舊紀錄照樣遮。
     /// </summary>
-    private async Task<bool> NeverCountedAsync(ResolvedPlan plan, PlanSource source, CancellationToken ct) =>
-        source is { Module: null, Decl: { Integration: { } code, Required: not true } }
-        && (await apps.ListIntegrationsAsync(ct)).FirstOrDefault(r => r.AppId == plan.App.Id && r.Code == code) is { Installed: false } row
-        && IntegrationRegistry.Items(row) is { Unwritten: true };
+    private async Task<bool> NeverCountedAsync(ResolvedPlan plan, PlanSource source, CancellationToken ct)
+    {
+        if (source is not { Module: null, Partner: { } partner, Decl: { Integration: { } code, Required: not true } }) return false;
+        var rows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == plan.App.Id).ToList();
+        return rows.Any(r => r.Code == code)
+            && rows.Where(r => IntegrationRegistry.Declaration(plan.App, r.Code)?.With.All(w => w.Id != partner) != true)
+                .All(r => r is { Installed: false } && IntegrationRegistry.Items(r) is { Unwritten: true });
+    }
 
     private async Task<bool> ReadableAsync(PlanSource source, IDynamicAccessGuard guard, CancellationToken ct)
     {

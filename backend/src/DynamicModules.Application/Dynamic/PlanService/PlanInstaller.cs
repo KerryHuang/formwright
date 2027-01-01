@@ -30,6 +30,7 @@ public class PlanInstaller(
 
     /// <summary>
     /// 遮罩依目前的宣告決定（D-98）：舊的供給來源要都還在、對到同一欄、看的是同一份資料，合計也要同一欄，否則舊紀錄的那一欄就變成一般欄位。新增來源可以。
+    /// 「夥伴從沒開過就不遮」靠整合與欄位認定，所以改掛整合、換日期欄位也算換來源。
     /// 計入的狀態可以增減；整組換掉就可能是另一個狀態欄位，視同換了來源。
     /// </summary>
     private static bool SameMask(AppPlan old, AppPlan now) =>
@@ -41,7 +42,8 @@ public class PlanInstaller(
             && now.RunLog.Columns.Supply.GetValueOrDefault(s.Code) == old.RunLog.Columns.Supply.GetValueOrDefault(s.Code));
 
     private static bool SameSource(AppPlanSource s, AppPlanSource same) =>
-        (s.Balance, s.Measure, s.Module, s.Subject, s.Qty) == (same.Balance, same.Measure, same.Module, same.Subject, same.Qty)
+        (s.Balance, s.Measure, s.Module, s.Subject, s.Qty, s.Integration) == (same.Balance, same.Measure, same.Module, same.Subject, same.Qty, same.Integration)
+        && (s.Date ?? []).SequenceEqual(same.Date ?? [], StringComparer.Ordinal)
         && (s.HeaderStates is not { Count: > 0 } states || states.Intersect(same.HeaderStates ?? [], StringComparer.Ordinal).Any());
 
     /// <summary>

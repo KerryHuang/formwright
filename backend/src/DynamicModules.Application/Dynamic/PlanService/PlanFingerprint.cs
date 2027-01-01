@@ -28,13 +28,13 @@ public static class PlanFingerprint
     /// <summary>自己的宣告加上夥伴的產出；沒有夥伴產出時和 <see cref="Of(AppPlan)"/> 相同。</summary>
     public static string Of(App app, AppPlan d, IReadOnlyList<App> all) => Partners(app, d, all) is { } partners ? Hash(new { Own = Of(d), partners }) : Of(d);
 
-    /// <summary>其他應用程式（不論開關）的整合替這個計畫加的產出；沒有回 null。</summary>
+    /// <summary>其他應用程式（不論開關）的整合替這個計畫加的產出；沒有回 null。應用程式依代號排（同執行時），同一個應用程式裡照宣告的順序：執行時依序挑第一個成立的，對調就是換了範圍。</summary>
     public static string? Partners(App app, AppPlan d, IReadOnlyList<App> all)
     {
         var plan = PlanDeclarations.SymbolOf(app.Key, d.Code);
         var found = all.Where(a => a.Id != app.Id).OrderBy(a => a.Key, StringComparer.Ordinal)
-            .SelectMany(a => IntegrationRegistry.Readable(a).OrderBy(g => g.Code, StringComparer.Ordinal).SelectMany(g => (g.PlanOutputs ?? []).Where(o => o.Plan == plan)
-                .OrderBy(o => o.Code, StringComparer.Ordinal).Select(o => new { App = a.Key, g.Code, g.With, Output = o }))).ToList();
+            .SelectMany(a => IntegrationRegistry.Readable(a).SelectMany(g => (g.PlanOutputs ?? []).Where(o => o.Plan == plan)
+                .Select(o => new { App = a.Key, g.Code, g.With, Output = o }))).ToList();
         return found.Count == 0 ? null : Hash(found);
     }
 

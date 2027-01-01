@@ -17,15 +17,15 @@ public abstract partial class PlanReorderTests
 
     /// <summary>複製一份內建目錄，換掉採購套件，載入後刪掉暫存夾。</summary>
     /// <summary><paramref name="previousProduction"/>：現行的生產引用採購 3.5.0 的欄位與整合（s4p5），倒回舊版採購時生產一起換成前一版。</summary>
-    private static AppCatalog CatalogWith(Func<string, string> purchase, bool previousProduction = false)
+    private static AppCatalog CatalogWith(Func<string, string> change, bool previousProduction = false, string app = "purchase")
     {
         var dir = Path.Combine(Path.GetTempPath(), $"dm-plan-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         try
         {
             foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json")) File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
-            var path = Path.Combine(dir, "purchase.app.json");
-            File.WriteAllText(path, purchase(File.ReadAllText(path)));
+            var path = Path.Combine(dir, $"{app}.app.json");
+            File.WriteAllText(path, change(File.ReadAllText(path)));
             if (previousProduction) File.Copy(Path.Combine(AppContext.BaseDirectory, "apps-prev", "production-3.4.0.json"), Path.Combine(dir, "production.app.json"), true);
             return AppCatalog.Load(dir);
         }
@@ -34,13 +34,13 @@ public abstract partial class PlanReorderTests
 
     private protected static Action<IServiceCollection> Use(AppCatalog catalog) => s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); };
 
-    private static AppCatalog Next(string version, Action<JsonNode> change) => CatalogWith(text =>
+    private static AppCatalog Next(string version, Action<JsonNode> change, string app = "purchase") => CatalogWith(text =>
     {
         var p = JsonNode.Parse(text)!;
         p["manifest"]!["version"] = version;
         change(p);
         return p.ToJsonString();
-    });
+    }, app: app);
 
     private static JsonArray FieldsOf(JsonNode p, string module) =>
         p["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
@@ -49,18 +49,18 @@ public abstract partial class PlanReorderTests
         $$"""{ "code": "{{code}}", "type": "{{type}}", "label": { "zh-TW": "{{label}}", "en-US": "{{label}}", "th": "{{label}}", "vi": "{{label}}" }, "config": {{config}} }""")!;
 
     /// <summary>重新啟動成新版目錄（接同一個資料庫）。</summary>
-    private protected void Restart(string version, Action<JsonNode> change) =>
-        SwitchTo(new TestApp(seedDemoPeople: false, sharedConnectionString: App.ConnectionString) { ExtraServices = Use(Next(version, change)) });
+    private protected void Restart(string version, Action<JsonNode> change, string app = "purchase") =>
+        SwitchTo(new TestApp(seedDemoPeople: false, sharedConnectionString: App.ConnectionString) { ExtraServices = Use(Next(version, change, app)) });
 
-    private protected async Task<JsonElement> PreviewAsync() =>
-        await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade/preview", new { }), HttpStatusCode.OK);
+    private protected async Task<JsonElement> PreviewAsync(string app = "purchase") =>
+        await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/{app}/upgrade/preview", new { }), HttpStatusCode.OK);
 
-    private protected async Task<string> UpgradeAsync()
+    private protected async Task<string> UpgradeAsync(string app = "purchase")
     {
-        var preview = await PreviewAsync();
+        var preview = await PreviewAsync(app);
         var items = preview.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("applicable").GetBoolean() && i.GetProperty("defaultSelected").GetBoolean())
             .Select(i => i.GetProperty("id").GetString()).ToArray();
-        return await OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/purchase/upgrade", new { token = preview.GetProperty("token").GetString(), items }));
+        return await OkAsync(await Admin.PostAsJsonAsync($"{Base}/apps/{app}/upgrade", new { token = preview.GetProperty("token").GetString(), items }));
     }
 
     /// <summary>計畫引用的保護、升版、匯出與不相干的應用程式。</summary>
@@ -180,6 +180,13 @@ public abstract partial class PlanReorderTests
                          ("兩來源欄位對調", p => (Log(p)["supply"]!["open-po"], Log(p)["supply"]!["open-pr"]) = ("reorder-line.openPr", "reorder-line.openPo")),
                          ("同代碼換來源", p => { var other = Supply(p)[1]!.DeepClone(); other["code"] = "open-pr"; Supply(p)[2] = other; }),
                          ("同代碼換成現有量", p => Supply(p)[0]!["measure"] = "onHand"),
+                         ("同代碼改掛另一個整合", p =>
+                         {
+                             var other = p["integrations"]!.AsArray().Single(g => (string?)g!["code"] == "fromInventory")!.DeepClone();
+                             other["code"] = "stock";
+                             p["integrations"]!.AsArray().Add(other);
+                             Supply(p)[0]!["integration"] = "stock";
+                         }),
                      })
             {
                 Restart($"3.5.{++n}", change);

@@ -355,6 +355,7 @@ public abstract partial class PlanReorderTests
         var c = App.AsUser(user);
         var result = new Dictionary<string, string>();
         async Task Add(string name, HttpResponseMessage res) => result[name] = await OkAsync(res);
+        // 明細模組沒有自己的列表、匯出與 MCP 查詢（平台規則，任何人都是 404）：結果明細的數字只經單筆、列印、MCP 取單筆與報表出去
         await Add("list", await c.GetAsync($"{Base}/modules/{module}/records/paged?currentPage=1&pagesSize=50"));
         await Add("record", await c.GetAsync($"{Base}/records/{run}"));
         await Add("export", await c.GetAsync($"{Base}/modules/{module}/export?format=csv"));

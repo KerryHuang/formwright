@@ -54,7 +54,7 @@ public class DeleteAppHandler(
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions,
     IEventRepository events, ICheckRepository checks, IModuleRepository modules, IDataFeedRunRepository feedRuns,
-    IPeriodLockRepository periodLocks)
+    IPeriodLockRepository periodLocks, PlanService.PlanInstaller planInstaller)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -127,7 +127,8 @@ public class DeleteAppHandler(
         await lifecycle.RecomputeAsync(ct);
         foreach (var m in masterModules) await lifecycle.ResequenceBlocksAsync(m.Id, ct);
         await uow.CommitAsync(ct);
-        var warnings = new List<string>();
+        // 它可能替別人的計畫加產出：同一筆交易內就關閉範圍變了的排程，不等下次到期（D-118）
+        var warnings = await planInstaller.CloseChangedAsync(null, ct);
         if (traceBroken is not null)
             warnings.Add(messages.Get(requestLocale.Current, MessageText.TraceTotalDependencyBroken, traceBroken.Resolve(messages, requestLocale.Current)));
         // 直接或經其他主檔間接用到、而剩下的應用程式（不論開關）都不再用到的主檔
