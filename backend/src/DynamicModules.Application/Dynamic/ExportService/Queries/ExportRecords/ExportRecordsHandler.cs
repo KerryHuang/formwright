@@ -64,7 +64,7 @@ public class ExportRecordsHandler(
         var refs = await resolver.ResolveAsync(view, rows, ct, forExport: true);
 
         var header = fields.Select(f => f.LabelI18n.Resolve(lc)).ToList();
-        var composed = await planOutputs.ForAsync(view, rows, ct, lc);
+        var composed = await planOutputs.ForAsync(view, rows, forExport: true, ct, lc);
         var parsed = rows.Select(r => (Record: r, Values: PlanService.PlanOutputText.Visible(new(r.VisibleValues), module, perms, composed.GetValueOrDefault(r.Id)))).ToList();
         var stamp = time.Now.ToString("yyyyMMdd-HHmm");
         // 有位數來源的金額照每筆的位數補零（#532）：CSV 只改小數位（不加千分位），xlsx 仍是數值、只設格式

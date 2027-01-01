@@ -44,14 +44,13 @@ public sealed class EntityReferenceGuard(IModuleRepository modules, IRecordRepos
         var refKey = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         // 同一筆記錄經多個欄位命中只算一次；任一命中欄位看得到就算看得到這筆
-        var hits = new Dictionary<long, (Domain.Entities.Dynamic.Module Module, bool Visible)>();
+        var found = new List<(Domain.Entities.Dynamic.Module Module, Domain.Entities.Dynamic.Record Record, Domain.Entities.Dynamic.Field Field)>();
         foreach (var (source, field) in fields)
-            foreach (var record in await records.ListWhereValuesInAsync(source.Id, [new FieldValueIn(field.Key, [refKey])], RecordScope.All, ct))
-            {
-                var visible = await disclosure.VisibleAsync(record, field, ct);
-                hits[record.Id] = hits.TryGetValue(record.Id, out var known) ? (source, known.Visible || visible) : (source, visible);
-            }
-        if (hits.Count == 0) return null;
+            found.AddRange((await records.ListWhereValuesInAsync(source.Id, [new FieldValueIn(field.Key, [refKey])], RecordScope.All, ct)).Select(r => (source, r, field)));
+        if (found.Count == 0) return null;
+        var visible = await disclosure.VisibleAsync(found.Select(f => (f.Record, f.Field)).ToList(), ct);
+        var hits = found.GroupBy(f => f.Record.Id)
+            .ToDictionary(g => g.Key, g => (g.First().Module, Visible: g.Any(f => visible.Contains((f.Record.Id, f.Field.Id)))));
 
         var usage = hits.Values.Where(h => h.Visible).GroupBy(h => h.Module.Id)
             .Select(g => new EntityReferenceUsage(g.First().Module.Key, g.First().Module.NameI18n, g.Count()))

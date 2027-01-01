@@ -60,12 +60,12 @@ public class PrintRecordHandler(
         var placeholders = PrintTemplateEngine.Placeholders(body);
         var userNames = (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName);
 
-        // 參照標題同樣不能超出列印匯出的範圍（vg1 U4）；簽核臨時讀取照舊只看自己對目標的讀取權
+        // 參照標題同樣不能超出列印匯出的範圍（vg1 U4）。簽核臨時讀取只放行待簽的這一筆，它參照的其他記錄一樣照列印匯出的範圍
         Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ReferencesAsync(IModuleView view, IReadOnlyList<VisibleRecord> of) =>
-            resolver.ResolveAsync(view, of, ct, forExport: !granted);
+            resolver.ResolveAsync(view, of, ct, forExport: true);
         var refs = await ReferencesAsync(header.View, [header]);
         var headerValues = PlanService.PlanOutputText.Visible(new(header.VisibleValues), module, effective,
-            (await planOutputs.ForAsync(header.View, [header], ct, lc)).GetValueOrDefault(record.Id));
+            (await planOutputs.ForAsync(header.View, [header], forExport: true, ct, lc)).GetValueOrDefault(record.Id));
         var visible = VisibleFields(module, effective);
         var headerScales = await ScalesAsync(module, visible, header, null, ct);
         var titleVisible = module.TitleFieldId is not null && module.TitleFieldIds().All(id => visible.Values.Any(f => f.Id == id));
@@ -106,7 +106,7 @@ public class PrintRecordHandler(
             loss.Note(found.AnyOutside);
             var rows = found.Rows.Select(x => x.Row).ToList();
             var rowRefs = await ReferencesAsync(view, rows);
-            var composed = await planOutputs.ForAsync(view, rows, ct, lc);
+            var composed = await planOutputs.ForAsync(view, rows, forExport: true, ct, lc);
             var result = new List<PrintRow>();
             foreach (var r in rows)
             {
@@ -173,7 +173,7 @@ public class PrintRecordHandler(
         Dictionary<string, int>? result = null;
         var (rowInputs, headerInputs) = (row.ScaleInputs(module), header?.ScaleInputs(module));
         foreach (var field in visible.Values.Where(f => f.Config.ScaleFrom is not null))
-            if (await scaleFrom.ResolveAsync(module, field, rowInputs, headerInputs, ct) is { } resolved) (result ??= [])[field.Key] = resolved.Scale;
+            if (await scaleFrom.ResolveAsync(field, rowInputs, headerInputs, ct) is { } resolved) (result ??= [])[field.Key] = resolved.Scale;
         return result;
     }
 

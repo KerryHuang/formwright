@@ -80,6 +80,16 @@ public sealed class VisibleRecord
     public IReadOnlyDictionary<string, JsonElement?> VisibleValues => _parsed ??=
         RecordValueProcessor.Parse(_json).Where(kv => _view.VisibleKeys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 
+    /// <summary>
+    /// 只給 <c>ReferenceResolver</c> 解析參照標題：讀者有權看的參照欄位的值，含停用的。停用只是不再填，單筆與清單照舊回它的值與標題；
+    /// 要用值的地方一律用 <see cref="VisibleValues"/>。
+    /// </summary>
+    internal IReadOnlyDictionary<string, JsonElement?> ReferenceValues()
+    {
+        var keys = _view.Module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Reference && Perms.CanSee(f)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        return RecordValueProcessor.Parse(_json).Where(kv => keys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+    }
+
     public bool CanSee(Field field) => _view.CanSee(field);
 
     public FieldValue Get(Field field) => _view.CanSee(field) ? new FieldValue(VisibleValues.GetValueOrDefault(field.Key)) : default;

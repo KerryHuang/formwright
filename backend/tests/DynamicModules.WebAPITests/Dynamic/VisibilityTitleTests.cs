@@ -4,10 +4,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using L = DynamicModules.WebAPITests.Dynamic.AppTestPackagesLookup;
 using Record = DynamicModules.Domain.Entities.Dynamic.Record;
@@ -219,55 +221,91 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
     }
 
     /// <summary>
-    /// 每條路徑 2 筆與 40 筆的查詢次數相同；兩個上限是搬進關卡之前的程式跑同一支測試的實測，搬完不能變多（只算 EF 的查詢，SQLite）。
-    /// 事件結果逐筆查「是不是沖銷」是原有的做法，次數本來就隨筆數成長，只和之前比。
+    /// 每條路徑 2 筆與 40 筆的查詢次數相同；先只有 2 筆時量一次，再補到 40 筆量第二次，兩次都驗回應真的有那麼多筆、各自指向不同的目標。
+    /// <paramref name="limit"/> 是搬進關卡之前的程式跑同一支測試的實測，搬完不能變多（只算 EF 的查詢，SQLite）。
+    /// 事件結果逐筆查「是不是沖銷」是原有的做法，每多一筆多 <paramref name="perRow"/> 次；關卡自己的查詢仍不隨筆數成長。
     /// scoped：讀者對目標模組只看得到自己的，走帶範圍的那條路。
     /// </summary>
     [Theory]
-    [InlineData("reference-list", false, 29, 29)]
-    [InlineData("reference-list", true, 29, 29)]
-    [InlineData("light", false, 16, 16)]
-    [InlineData("light", true, 16, 16)]
-    [InlineData("effects", false, 45, 121)]
-    [InlineData("effects", true, 47, 161)]
-    [InlineData("task-list", false, 47, 47)]
-    [InlineData("task-list", true, 51, 127)]
-    [InlineData("origin", false, 94, 94)]
-    [InlineData("origin", true, 94, 94)]
-    [InlineData("ledger", false, 31, 31)]
-    [InlineData("ledger", true, 31, 31)]
-    [InlineData("csv", false, 40, 40)]
-    [InlineData("csv", true, 40, 40)]
-    [InlineData("report-export", false, 90, 90)]
-    [InlineData("report-export", true, 90, 90)]
-    public async Task U4_Query_count_does_not_grow_with_the_number_of_targets(string path, bool scoped, int fewLimit, int manyLimit)
+    [InlineData("reference-list", false, 29, 0)]
+    [InlineData("reference-list", true, 29, 0)]
+    [InlineData("light", false, 16, 0)]
+    [InlineData("light", true, 16, 0)]
+    [InlineData("effects", false, 45, 2)]
+    [InlineData("effects", true, 47, 1)]
+    [InlineData("task-list", false, 47, 0)]
+    [InlineData("task-list", true, 51, 0)]
+    [InlineData("origin", false, 94, 0)]
+    [InlineData("origin", true, 94, 0)]
+    [InlineData("ledger", false, 31, 0)]
+    [InlineData("ledger", true, 31, 0)]
+    [InlineData("csv", false, 40, 0)]
+    [InlineData("csv", true, 40, 0)]
+    [InlineData("report-export", false, 90, 0)]
+    [InlineData("report-export", true, 90, 0)]
+    public async Task U4_Query_count_does_not_grow_with_the_number_of_targets(string path, bool scoped, int limit, int perRow)
     {
         const int Few = 2, Many = 40;
         await SetupAsync();
-        var (thing, _) = await ThingAsync("品項一");
+        var (thing, _) = await ThingAsync("品項一", "少單位一0");
         var target = path switch { "reference-list" or "light" or "csv" or "report-export" => L.Measure, "effects" or "ledger" => L.Log, _ => L.Doc };
-        var (small, large) = (await UrlAsync("少", Few), await UrlAsync("多", Many));
-        VisibilityTestKit.Db(App, db =>
-        {
-            var module = db.Set<Module>().Single(m => m.Key == target).Id;
-            foreach (var row in db.Set<Record>().Where(r => r.ModuleId == module).ToList()) row.OwnerUserId = Reader;
-        });
         if (scoped) OwnOnly(target);
-
-        var (few, many) = (await CountAsync(small), await CountAsync(large));
+        var few = await CountAsync("少", Few);
+        var many = await CountAsync("多", Many);
         _output.WriteLine($"{path} scoped={scoped} {Few} 筆 {few}、{Many} 筆 {many}");
-        if (path != "effects") many.Should().BeLessThanOrEqualTo(few, "查詢次數不隨筆數成長");
-        if (TestDatabase.IsPostgres) return;
-        few.Should().BeLessThanOrEqualTo(fewLimit, "不比搬進關卡之前多");
-        many.Should().BeLessThanOrEqualTo(manyLimit, "不比搬進關卡之前多");
+        many.Should().BeLessThanOrEqualTo(few + perRow * (Many - Few), "查詢次數不隨筆數成長");
+        if (!TestDatabase.IsPostgres) few.Should().BeLessThanOrEqualTo(limit, "不比搬進關卡之前多");
 
-        async Task<int> CountAsync(string url)
+        async Task<int> CountAsync(string name, int n)
         {
+            var url = await UrlAsync(name, n);
+            VisibilityTestKit.Db(App, db =>
+            {
+                var module = db.Set<Module>().Single(m => m.Key == target).Id;
+                foreach (var row in db.Set<Record>().Where(r => r.ModuleId == module).ToList()) row.OwnerUserId = Reader;
+            });
             (await _reader.GetAsync($"{Base}/{url}")).StatusCode.Should().Be(HttpStatusCode.OK);   // 先跑一次，排除第一次載入的快取
             _count.Take();
             var res = await _reader.GetAsync($"{Base}/{url}");
+            var count = _count.Take();
+            count.Should().BePositive("攔截器要真的掛在這個請求上");
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-            return _count.Take();
+            await ShouldCarryAsync(res, n);
+            return count;
+        }
+
+        // 回應真的有 n 筆、標題各自不同；來源與流水帳一次只讀一筆，n 是同一張單據底下的列數
+        async Task ShouldCarryAsync(HttpResponseMessage res, int n)
+        {
+            if (path == "report-export")
+            {
+                using var book = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await res.Content.ReadAsByteArrayAsync()));
+                book.Worksheets.SelectMany(w => w.CellsUsed()).Select(c => c.GetString()).Where(t => t.Contains("單位")).Distinct().Should().HaveCount(n);
+                return;
+            }
+            var text = await res.Content.ReadAsStringAsync();
+            if (path == "csv")
+            {
+                System.Text.RegularExpressions.Regex.Matches(text, "[少多]單位[一\\d]+").Select(m => m.Value).Distinct().Should().HaveCount(n);
+                return;
+            }
+            var body = JsonDocument.Parse(text).RootElement;
+            if (path is "origin" or "ledger")
+            {
+                (path == "origin" ? Str(body.GetProperty("origin"), "title") : Str(body.GetProperty("reversedBy"), "title")).Should().NotBeNull();
+                return;
+            }
+            var key = await KeyAsync(L.Thing, "baseMeasure");
+            var items = body.GetProperty("items").EnumerateArray().ToList();
+            items.Should().HaveCount(n);
+            var seen = items.Select(i => path switch
+            {
+                "reference-list" => Str(i.GetProperty("references").GetProperty(key), "title"),
+                "task-list" => Str(i.GetProperty("record"), "title"),
+                "effects" => Str(i, "title") is null ? null : i.GetProperty("targetRecordId").ToString(),
+                _ => Str(i, "title"),
+            }).ToList();
+            seen.Should().NotContainNulls().And.OnlyHaveUniqueItems();
         }
 
         async Task<long> ReportAsync(string name)
@@ -292,7 +330,9 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
         {
             switch (path)
             {
-                case "light": return $"modules/{L.Measure}/records/light?size={n}";
+                case "light":
+                    for (var i = Rows(L.Measure).Count; i < n; i++) await CreateAsync(L.Measure, new() { ["code"] = $"{name}{i}", ["name"] = $"{name}單位{i}", ["places"] = 0 });
+                    return $"modules/{L.Measure}/records/light?size={n}";
                 case "reference-list" or "csv" or "report-export":
                     for (var i = Rows(L.Thing).Count; i < n; i++) await ThingAsync($"{name}{i}", $"{name}單位{i}");
                     return path switch
@@ -302,7 +342,7 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
                         _ => $"modules/{L.Thing}/records/paged?pagesSize={n}",
                     };
                 case "task-list":
-                    for (var i = 0; i < n; i++)
+                    for (var i = Rows(L.Doc).Count; i < n; i++)
                     {
                         var doc = await CreateAsync(L.Doc, new() { ["no"] = $"{name}{i}" });
                         (await Admin.PostAsJsonAsync($"{Base}/records/{doc}/tasks", new { title = name, assigneeUserId = Reader })).StatusCode.Should().Be(HttpStatusCode.Created);
@@ -313,5 +353,54 @@ public sealed class VisibilityTitleTests : PartnerEventTestKit
             if (path == "ledger") (await SetStatusAsync(L.Doc, id, "cancelled")).StatusCode.Should().Be(HttpStatusCode.OK);
             return path switch { "effects" => $"records/{id}/effects", "origin" => $"records/{logs[0]}", _ => $"records/{logs[0]}/ledger" };
         }
+    }
+
+    /// <summary>
+    /// 刪除預覽要確認每一筆連帶清空的來源讀者都看得到：同一個來源模組一次查完，次數不隨來源筆數成長；有任何一筆看不到仍整次拒絕。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task U4R2_Delete_preview_checks_all_sources_in_one_query(bool scoped)
+    {
+        await SetupAsync();
+        VisibilityTestKit.Db(App, db =>
+        {
+            foreach (var field in db.Set<Field>().ToList().Where(f => f.Config.RefTarget?.Key == L.Measure && f.Config.OnDelete != ReferenceOnDelete.SetNull))
+                field.Config = field.Config with { OnDelete = ReferenceOnDelete.SetNull, Required = false };
+        });
+        if (scoped) OwnOnly(L.Thing);
+        var key = await KeyAsync(L.Thing, "baseMeasure");
+        var things = new List<long>();
+        async Task<(int Count, bool Ok)> PreviewAsync(int n)
+        {
+            var unit = await CreateAsync(L.Measure, new() { ["code"] = $"U{n}", ["name"] = $"單位{n}", ["places"] = 0 });
+            things.Clear();
+            for (var i = 0; i < n; i++) things.Add(await CreateAsync(L.Thing, new() { ["name"] = $"品項{n}-{i}", ["baseMeasure"] = unit }));
+            VisibilityTestKit.OwnedBy(App, Reader, [.. things]);
+            await SendAsync(unit);
+            _count.Take();
+            var result = await SendAsync(unit);
+            return (_count.Take(), result.IsSuccess);
+        }
+        async Task<DynamicModules.Application.Common.ServiceResult> SendAsync(long unit)
+        {
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin(Reader);
+            using var services = App.Services.CreateScope();
+            return await services.ServiceProvider.GetRequiredService<MediatR.ISender>()
+                .Send(new DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord.PreviewDeleteRecordRequest(unit, null));
+        }
+
+        var few = await PreviewAsync(2);
+        var many = await PreviewAsync(40);
+        _output.WriteLine($"刪除預覽 scoped={scoped} 2 筆 {few.Count}、40 筆 {many.Count}");
+        (few.Ok, many.Ok).Should().Be((true, true));
+        // 清空前要逐筆判斷來源的狀態鎖與記帳（TouchesLockedRecordAsync，照真實值的既有做法），只准它隨筆數成長
+        many.Count.Should().BeLessThanOrEqualTo(few.Count + 2 * 38, "揭露判斷不隨筆數成長");
+
+        if (!scoped) return;
+        VisibilityTestKit.OwnedBy(App, "admin", things[^1]);
+        var unitId = Rows(L.Thing).Single(r => r.Id == things[0]).Values.GetProperty(key).GetInt64();
+        (await SendAsync(unitId)).IsForbidden.Should().BeTrue("有一筆看不到就整次拒絕");
     }
 }

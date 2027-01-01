@@ -12,25 +12,31 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord
 /// <item>有來源模組的讀取權（明細照表頭授權），讀不到權限輸入當成看不到（fail closed）。</item>
 /// <item>來源記錄在資料範圍內、命中的參照欄位看得到（含群組隱藏；MCP 通道另含「不提供給 AI」與依賴它的欄位）。</item>
 /// </list>
-/// 同一個請求內依模組快取權限。
+/// 一批一起判斷：每個來源模組授權一次、範圍查一次，次數不隨來源筆數成長。不跨呼叫留結果，換操作者或換通道都重新判斷。
 /// </summary>
 public sealed class DeleteSourceDisclosure(IModuleRepository modules, IRecordGate gate)
 {
-    private readonly Dictionary<long, IModuleView?> _byModule = [];
-
-    public async Task<bool> VisibleAsync(Record source, Field field, CancellationToken ct)
+    /// <summary><paramref name="affected"/> 裡使用者看得到的（記錄 id、欄位 id）。</summary>
+    public async Task<IReadOnlySet<(long RecordId, long FieldId)>> VisibleAsync(IReadOnlyCollection<(Record Record, Field Field)> affected, CancellationToken ct)
     {
-        if (!_byModule.TryGetValue(source.ModuleId, out var view))
-            _byModule[source.ModuleId] = view = await modules.GetByIdAsync(source.ModuleId, includeChildren: true, ct) is { } module ? await gate.OpenAsync(module, ct) : null;
-        // 停用的參照欄位一樣算引用（EntityReferenceGuard），所以看欄位權限，不看是不是啟用中
-        return view is ModuleView seen && seen.Perms.CanSee(field)
-            && (view is { Unrestricted: true, Parent: null } || (await view.OwnRows.InScopeIdsAsync([source.Id], ct)).Contains(source.Id));
+        var result = new HashSet<(long, long)>();
+        foreach (var group in affected.GroupBy(a => a.Record.ModuleId))
+        {
+            if (await modules.GetByIdAsync(group.Key, includeChildren: true, ct) is not { } module || await gate.OpenAsync(module, ct) is not ModuleView view) continue;
+            // 停用的參照欄位一樣算引用（EntityReferenceGuard），所以看欄位權限，不看是不是啟用中
+            var shown = group.Where(a => view.Perms.CanSee(a.Field)).Select(a => (RecordId: a.Record.Id, FieldId: a.Field.Id)).ToHashSet();
+            if (shown.Count == 0) continue;
+            var inScope = view is { Unrestricted: true, Parent: null } ? null
+                : await view.OwnRows.InScopeIdsAsync(shown.Select(a => a.RecordId).Distinct().ToList(), ct);
+            result.UnionWith(shown.Where(a => inScope?.Contains(a.RecordId) != false));
+        }
+        return result;
     }
 
     public async Task<bool> AllVisibleAsync(IEnumerable<(Record Record, Field Field)> affected, CancellationToken ct)
     {
-        foreach (var (source, field) in affected)
-            if (!await VisibleAsync(source, field, ct)) return false;
-        return true;
+        var all = affected.ToList();
+        var visible = await VisibleAsync(all, ct);
+        return all.All(a => visible.Contains((a.Record.Id, a.Field.Id)));
     }
 }

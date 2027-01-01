@@ -18,12 +18,19 @@ public sealed record PlanOutputLink(string ModuleKey, string ModuleName, long Re
 /// <summary>
 /// 產出單號依讀者對那張單據的權限組字（s4p 設計 §8.3，U-47）：讀得到目標模組、單據在範圍內、看得到標題才顯示單號，
 /// 其餘顯示「（無權限）」；一格好幾張時逐張判斷，看不到的只算張數。列表、單筆、明細、匯出、列印、MCP 都走這裡。
+/// 匯出與列印時那張單據還要在列印匯出的範圍內，判準同參照標題（<see cref="IRecordGate.OpenReferencedAsync(Module, bool, bool, CancellationToken)"/>）。
 /// </summary>
 public class PlanOutputText(
     IPlanRepository plans, IModuleRepository modules, IRecordGate gate, IMessageCatalog messages,
-    RequestLocale requestLocale)
+    RequestLocale requestLocale, ICurrentUser user, ISystemIdentity system, IRequestChannel channel)
 {
-    private readonly Dictionary<long, IModuleView?> _targets = [];
+    /// <summary>
+    /// 誰、從哪個通道、為了什麼用途看哪個模組。單筆回應會分表頭、明細、清單組好幾次，共用才不重複授權；
+    /// 同一個 scope 可能換操作者或先讀後匯出，鍵少一項就會拿到別人的結果。
+    /// </summary>
+    private readonly record struct Purpose(string UserId, bool System, RequestChannel Channel, bool ForExport, long ModuleId);
+
+    private readonly Dictionary<Purpose, IModuleView?> _targets = [];
 
     /// <summary>每筆紀錄（表頭或結果明細）的產出單號文字，鍵是記錄 Id → 欄位鍵；不是執行紀錄、或讀者本來就看不到這一欄時是空的。</summary>
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ForAsync(
@@ -35,20 +42,21 @@ public class PlanOutputText(
         {
             var values = RecordValueProcessor.Parse(r.ValuesJson);
             return new Row(r.Id, parent is null ? r.Id : PlanJson.RefId(values.GetValueOrDefault(parent.Key)), f => !PlanRunGuard.IsEmpty(values.GetValueOrDefault(f.Key)));
-        }), ct, locale);
+        }), false, ct, locale);
     }
 
     /// <summary>同上，記錄來自讀者關卡的 <paramref name="view"/>。</summary>
+    /// <param name="forExport">匯出與列印要傳 true；畫面與 MCP 是 false。</param>
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ForAsync(
-        IModuleView view, IReadOnlyCollection<VisibleRecord> rows, CancellationToken ct, LocaleContext? locale = null) =>
+        IModuleView view, IReadOnlyCollection<VisibleRecord> rows, bool forExport, CancellationToken ct, LocaleContext? locale = null) =>
         rows.Count == 0 || view.Module.PlanKey is null ? new Dictionary<long, IReadOnlyDictionary<string, string>>()
             : await ComposeAsync(view.Module, rows.First().Perms,
-                rows.Select(r => new Row(r.Id, ModuleRelations.IsDetail(view.Module) ? r.ParentId : r.Id, r.HasComposed)), ct, locale);
+                rows.Select(r => new Row(r.Id, ModuleRelations.IsDetail(view.Module) ? r.ParentId : r.Id, r.HasComposed)), forExport, ct, locale);
 
     private sealed record Row(long Id, long? RunId, Func<Field, bool> Has);
 
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ComposeAsync(
-        Module module, EffectivePermissions perms, IEnumerable<Row> rows, CancellationToken ct, LocaleContext? locale)
+        Module module, EffectivePermissions perms, IEnumerable<Row> rows, bool forExport, CancellationToken ct, LocaleContext? locale)
     {
         var result = new Dictionary<long, IReadOnlyDictionary<string, string>>();
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => perms.ComposedFieldIds.Contains(f.Id)).ToList();
@@ -56,7 +64,7 @@ public class PlanOutputText(
         var parsed = rows.Where(r => fields.Any(r.Has)).ToList();
         if (parsed.Count == 0) return result;
         var outputs = await plans.ListByRunsAsync(parsed.Select(r => r.RunId).OfType<long>().ToHashSet(), ct);
-        var visible = await VisibleAsync(outputs, ct);
+        var (visible, _) = await VisibleAsync(outputs, forExport, ct);
         var byRow = parent is null ? outputs.ToLookup(o => o.RunRecordId)
             : outputs.SelectMany(o => (JsonSerializer.Deserialize<List<long>>(o.RunLineIdsJson) ?? []).Select(id => (Line: id, Output: o))).ToLookup(x => x.Line, x => x.Output);
         foreach (var row in parsed)
@@ -97,12 +105,12 @@ public class PlanOutputText(
     {
         if (module.PlanKey is null || ModuleRelations.IsDetail(module) || perms.ComposedFieldIds.Count == 0) return null;
         var outputs = await plans.ListByRunsAsync([runId], ct);
-        var visible = await VisibleAsync(outputs, ct);
+        var (visible, targets) = await VisibleAsync(outputs, false, ct);
         var live = new HashSet<long>();
         foreach (var group in outputs.Where(o => visible.Contains(o.OutputRecordId)).GroupBy(o => o.OutputModuleId))
-            live.UnionWith(await _targets[group.Key]!.InScopeIdsAsync(group.Select(o => o.OutputRecordId).ToList(), ct));
+            live.UnionWith(await targets[group.Key].InScopeIdsAsync(group.Select(o => o.OutputRecordId).ToList(), ct));
         return outputs.Where(o => live.Contains(o.OutputRecordId))
-            .Select(o => new PlanOutputLink(_targets[o.OutputModuleId]!.Module.Key, _targets[o.OutputModuleId]!.Module.NameI18n.Resolve(locale ?? requestLocale.Current), o.OutputRecordId, o.Title)).ToList();
+            .Select(o => new PlanOutputLink(targets[o.OutputModuleId].Module.Key, targets[o.OutputModuleId].Module.NameI18n.Resolve(locale ?? requestLocale.Current), o.OutputRecordId, o.Title)).ToList();
     }
 
     private string Compose(IReadOnlyList<PlanOutput> outputs, IReadOnlySet<long> visible, LocaleContext locale)
@@ -116,19 +124,22 @@ public class PlanOutputText(
     /// <summary>
     /// 讀者看得到單號的產出。全部範圍讀取的人連刪掉的也看得到當時的單號；其他人要那張單據還在、而且在他的範圍內（刪掉的無法判斷是不是他的）。
     /// </summary>
-    private async Task<HashSet<long>> VisibleAsync(IReadOnlyList<PlanOutput> outputs, CancellationToken ct)
+    private async Task<(HashSet<long> Ids, Dictionary<long, IModuleView> Targets)> VisibleAsync(IReadOnlyList<PlanOutput> outputs, bool forExport, CancellationToken ct)
     {
         var result = new HashSet<long>();
+        var targets = new Dictionary<long, IModuleView>();
         foreach (var group in outputs.GroupBy(o => o.OutputModuleId))
         {
-            if (!_targets.TryGetValue(group.Key, out var target)) _targets[group.Key] = target = await TargetAsync(group.Key, ct);
+            var key = new Purpose(user.UserId, system.Active, channel.Channel, forExport, group.Key);
+            if (!_targets.TryGetValue(key, out var target)) _targets[key] = target = await TargetAsync(group.Key, forExport, ct);
             if (target is null) continue;
+            targets[group.Key] = target;
             var ids = group.Select(o => o.OutputRecordId).ToList();
             result.UnionWith(target.Unrestricted ? ids : await target.InScopeIdsAsync(ids, ct));
         }
-        return result;
+        return (result, targets);
     }
 
-    private async Task<IModuleView?> TargetAsync(long moduleId, CancellationToken ct) =>
-        await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } module && await gate.OpenAsync(module, ct) is { TitleVisible: true } view ? view : null;
+    private async Task<IModuleView?> TargetAsync(long moduleId, bool forExport, CancellationToken ct) =>
+        await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is { } module && await gate.OpenReferencedAsync(module, lineTrace: false, forExport, ct) is { TitleVisible: true } view ? view : null;
 }

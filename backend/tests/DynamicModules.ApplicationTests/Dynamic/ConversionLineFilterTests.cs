@@ -1,10 +1,12 @@
 using System.Text.Json;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.FieldService.Commands.AddOption;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -120,6 +122,28 @@ public class ConversionLineFilterTests : DesignerTestBase
         // 同一請求的下一列指向同一品項：用快取（重查會因為已刪除而變 false）；新的請求重查
         (await filter.MatchesAsync(where, r.Line, Via(r, item.Id), default)).Should().BeTrue();
         (await Matches(r, where, Via(r, item.Id))).Should().BeFalse();
+    }
+
+    /// <summary>分組值的快取不跨讀取範圍（vg1 U4 修正輪必修 7 的同類）：同一個 scope 先後兩種範圍，看得到與看不到各照自己的。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task U4R2_Group_value_is_not_shared_across_scopes(bool visibleFirst)
+    {
+        var r = await Build();
+        var item = await Item(r, r.Goods);
+        var owner = (await Svc<IModuleRepository>().GetByKeyAsync("wf-item", includeChildren: true, default))!;
+        var type = owner.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == r.ItemType);
+        var via = r.Line.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == r.Via);
+        using var request = NewScope();
+        var grouper = request.ServiceProvider.GetRequiredService<ConversionGrouper>();
+        foreach (var visible in new[] { visibleFirst, !visibleFirst, visibleFirst })
+        {
+            var perms = new EffectivePermissions(new HashSet<PermissionAction> { PermissionAction.Read }, DataScope.All, visible ? RecordScope.All : RecordScope.None,
+                new HashSet<long>(), new HashSet<long>(), new HashSet<long>(), "");
+            var access = new ConversionGrouper.Access(false, [new ConversionGrouper.Part(new ConversionGroupKey(r.Via, r.ItemType), via, type, owner, perms)]);
+            (await grouper.ValueAsync(access, 1, Via(r, item.Id), default)).Hidden.Should().Be(!visible);
+        }
     }
 
     [Fact]

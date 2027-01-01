@@ -63,15 +63,25 @@ public interface IRecordGate
 
     /// <summary>
     /// 別的記錄指向它的那個模組（參照欄位、擋下刪除的來源、事件結果）要帶標題時用（vg1 U4）。表頭同 <see cref="OpenAsync"/>。
-    /// 目標是明細時判準照搬進關卡之前的：要有明細模組自己的讀取授權、列自己的建立者在範圍內，另外多要求直接上層未刪除；
-    /// 只有根表頭的授權不算，指向明細的參照照舊是「無權限」。
+    /// 目標是明細或子表時兩邊都要成立：明細模組自己的讀取授權（列自己的建立者在範圍內），以及到根表頭的完整上層鏈——
+    /// 每一層都讀得到、未刪除，根表頭在範圍內。只有其中一邊的是「無權限」。
     /// </summary>
     /// <param name="lineTrace">明細追溯：標題含來源表頭，照根表頭逐層授權（同 <see cref="OpenAsync"/>）。</param>
-    /// <param name="forExport">匯出與列印：範圍同時要符合列印匯出（<see cref="DetailChain.ReadForExport"/>）。</param>
+    /// <param name="forExport">匯出與列印：每一層的範圍同時要符合列印匯出（<see cref="DetailChain.ReadForExport"/>）。</param>
     Task<IModuleView?> OpenReferencedAsync(Module target, bool lineTrace, bool forExport, CancellationToken ct);
 
-    /// <summary>同 <see cref="OpenReferencedAsync"/>（不是明細追溯），目標模組的讀取權由呼叫端判斷：簽核臨時讀取、以收件人身分組通知。</summary>
-    IModuleView Referenced(Module target, EffectivePermissions perms);
+    /// <summary>
+    /// 明細列連回上層明細的那個關係欄位要帶標題時用：判準同 <see cref="OpenReferencedAsync(Module, bool, bool, CancellationToken)"/>，
+    /// 但上層鏈沿用 <paramref name="from"/>（讀這些列的視圖）已授權的各層，只另外要 <paramref name="target"/> 自己的授權。
+    /// 一般參照就算指向同一個模組也不能用：它指的可以是別張單據的列。
+    /// </summary>
+    Task<IModuleView?> OpenUpperAsync(IModuleView from, Module target, bool forExport, CancellationToken ct);
+
+    /// <summary>
+    /// 同上（不是明細追溯），讀取權由呼叫端判斷：簽核臨時讀取、以收件人身分組通知。目標是明細或子表時，
+    /// 對它與每一層上層各問一次，任一層回 null 就讀不到；各層的範圍套在那一層自己的記錄上。
+    /// </summary>
+    Task<IModuleView?> OpenReferencedAsync(Module target, Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct);
 
     /// <summary>
     /// 寫入者剛寫的這筆，組新增、修改的回應用：欄位照 <paramref name="perms"/>（寫入者自己這個動作的權限）遮蔽，
@@ -243,15 +253,42 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
         {
             if (target.Blocks.Count == 0 && await modules.GetByIdAsync(target.Id, includeChildren: true, ct) is { } loaded) target = loaded;
             if (!target.IsReadable()) return null;
-            if (lineTrace)
-                return await (forExport ? DetailChain.AuthorizedForExportAsync(target, modules, guard, ct)
-                    : DetailChain.AuthorizedAsync(target, modules, guard, PermissionAction.Read, ct)) is { } access ? With(access) : null;
-            var (read, export) = forExport ? await guard.AuthorizeReadAndExportAsync(null, target, ct)
-                : ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions, null);
-            return read is null ? null : Referenced(target, DetailChain.ReadForExport(read, export));
+            if (lineTrace) return await ChainAsync() is { } traced ? With(traced) : null;
+            if (await OwnAsync(target, forExport, ct) is not { } own) return null;
+            if (ModuleRelations.ParentKeyOf(target) is null) return With(target, own);
+            return await ChainAsync() is { } access ? ModuleView.Referenced(access, own, records) : null;
+
+            Task<DetailAccess?> ChainAsync() => forExport ? DetailChain.AuthorizedForExportAsync(target, modules, guard, ct)
+                : DetailChain.AuthorizedAsync(target, modules, guard, PermissionAction.Read, ct);
         });
 
-    public IModuleView Referenced(Module target, EffectivePermissions perms) => ModuleView.Referenced(target, perms, records);
+    public Task<IModuleView?> OpenUpperAsync(IModuleView from, Module target, bool forExport, CancellationToken ct) =>
+        from.Parent is ModuleView { ParentLink: not null } upper && upper.Module.Id == target.Id
+            ? reader.ReadAsync<IModuleView>(false, async () => await OwnAsync(target, forExport, ct) is { } own ? upper.Referenced(own) : null)
+            : OpenReferencedAsync(target, false, forExport, ct);
+
+    /// <summary>目標模組自己的授權；匯出時取讀取與列印匯出的交集。</summary>
+    private async Task<EffectivePermissions?> OwnAsync(Module target, bool forExport, CancellationToken ct)
+    {
+        var (read, export) = forExport ? await guard.AuthorizeReadAndExportAsync(null, target, ct)
+            : ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions, null);
+        return read is null ? null : DetailChain.ReadForExport(read, export);
+    }
+
+    public async Task<IModuleView?> OpenReferencedAsync(
+        Module target, Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct)
+    {
+        if (!target.IsReadable()
+            || await DetailChain.OfAsync(target, async k => await modules.GetByKeyAsync(k, includeChildren: true, ct) is { } m && m.IsReadable() ? m : null) is not { } chain)
+            return null;
+        var layers = new List<EffectivePermissions>();
+        foreach (var layer in chain.Layers)
+        {
+            if (await readAccess(layer, ct) is not { } perms) return null;
+            layers.Add(perms);
+        }
+        return chain.IsDetail ? ModuleView.Referenced(chain, layers, records) : With(target, layers[0]);
+    }
 
     public VisibleRecord Written(Module header, EffectivePermissions perms, Record record) =>
         record.ModuleId == header.Id ? new VisibleRecord(ModuleView.Of(header, perms, records, written: true), record)
@@ -278,7 +315,7 @@ internal sealed class ModuleView : IModuleView
     private readonly RecordScope _scopeWithDeletedParents;
     /// <summary>存在性：不看讀者的範圍，只要求每一層上層都未刪除。</summary>
     private readonly RecordScope _exists;
-    /// <summary>另外套在列自己身上的條件（<see cref="OwnRows"/>、<see cref="Referenced"/>）；沒有是 null。</summary>
+    /// <summary>另外套在列自己身上的條件（<see cref="OwnRows"/>、<see cref="Referenced(DetailAccess, EffectivePermissions, IRecordRepository)"/>）；沒有是 null。</summary>
     private readonly RecordScope? _own;
     private readonly HashSet<long> _visible;
     private readonly Field? _parentLink;
@@ -286,7 +323,7 @@ internal sealed class ModuleView : IModuleView
     private readonly bool _written;
 
     public ModuleView(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
-        : this(chain.Target, layers[^1], DetailChain.Combined(layers), chain.Layers.Skip(1).Select(m => ModuleRelations.DetailFieldOf(m)!).ToList(),
+        : this(chain.Target, layers[^1], DetailChain.Combined(layers), LinksOf(chain),
             SeesStatus(chain.Root, layers[0]), records, false, UpperOf(chain, layers, records)) { }
 
     private ModuleView(Module module, EffectivePermissions perms, RecordScope root, IReadOnlyList<Field> links, bool statusVisible,
@@ -310,12 +347,26 @@ internal sealed class ModuleView : IModuleView
         new(header, perms, perms.HeaderScope(header), [], SeesStatus(header, perms), records, written, null);
 
     /// <summary>
-    /// <see cref="IRecordGate.Referenced"/>：明細的範圍是「直接上層未刪除」加上 <paramref name="perms"/> 自己的範圍套在列上。
-    /// 明細沒有指向上層的欄位時一筆都讀不到（<see cref="Of"/>）。
+    /// 一般參照指向明細（<see cref="IRecordGate.OpenReferencedAsync(Module, bool, bool, CancellationToken)"/>）：
+    /// 範圍是逐層連回的根表頭範圍，加上明細模組自己的授權 <paramref name="own"/> 套在列上；欄位兩份都看得到才算。
     /// </summary>
-    public static ModuleView Referenced(Module target, EffectivePermissions perms, IRecordRepository records) =>
-        ModuleRelations.DetailFieldOf(target) is { } link ? new(target, perms, RecordScope.All, [link], false, records, false, null, perms.Records)
-            : Of(target, perms, records, written: false);
+    public static ModuleView Referenced(DetailAccess access, EffectivePermissions own, IRecordRepository records) =>
+        new(access.Chain.Target, access.Perms.Within(own), DetailChain.Combined(access.Layers), LinksOf(access.Chain),
+            SeesStatus(access.Chain.Root, access.Layers[0]), records, false, UpperOf(access.Chain, access.Layers, records), own.Records);
+
+    /// <summary>同上，<paramref name="layers"/> 是每一層各自的授權：上層的範圍以上層的記錄表達，往下連到目標列。</summary>
+    public static ModuleView Referenced(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
+    {
+        var own = RecordScope.All;
+        for (var i = 1; i < layers.Count; i++)
+            own = own.And(chain.Layers.Skip(i + 1).Aggregate(layers[i].Records, (scope, m) => scope.UnderParent(ModuleRelations.DetailFieldOf(m)!)));
+        return new(chain.Target, layers[^1], layers[0].Records, LinksOf(chain), SeesStatus(chain.Root, layers[0]), records, false, null, own);
+    }
+
+    /// <summary>這個明細視圖再加上模組自己的授權（<see cref="IRecordGate.OpenUpperAsync"/>）。</summary>
+    internal ModuleView Referenced(EffectivePermissions own) => new(Module, Perms.Within(own), _root, _links, StatusVisible, _records, false, Parent, own.Records);
+
+    private static List<Field> LinksOf(DetailChain chain) => chain.Layers.Skip(1).Select(m => ModuleRelations.DetailFieldOf(m)!).ToList();
 
     /// <summary>目標的上一層：範圍同樣是全部各層的交集，標題才不會比目標列放得寬。</summary>
     private static ModuleView? UpperOf(DetailChain chain, IReadOnlyList<EffectivePermissions> layers, IRecordRepository records)
@@ -454,4 +505,11 @@ internal sealed class ModuleView : IModuleView
 
         static List<RefMatch> Under(string key, IReadOnlyList<Record> rows) => rows.Select(r => new RefMatch(r, key)).ToList();
     }
+}
+
+public static class RecordGateMessages
+{
+    /// <summary>只知道 id 的一筆，寫入守衛的說明要帶它的標題：同 <see cref="IRecordGate.OpenForMessageAsync"/>，排程帶完整內容。看不到、不存在或已刪除回 null。</summary>
+    public static async Task<VisibleRecord?> FindForMessageAsync(this IRecordGate gate, long recordId, CancellationToken ct) =>
+        await gate.LocateAsync(recordId, ct) is { } located && await gate.OpenForMessageAsync(located.Module, ct) is { } view ? await view.ReadAsync(located, ct) : null;
 }

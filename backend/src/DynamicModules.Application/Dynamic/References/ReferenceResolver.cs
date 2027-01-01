@@ -29,18 +29,20 @@ public record ReferenceInfo(string Key, string? Title, string State)
 public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, ReferenceProviderRegistry providers)
 {
     /// <summary>目標模組的視圖；null＝讀者讀不到這個模組。</summary>
-    private delegate Task<IModuleView?> ViewOf(Module target, bool lineTrace);
+    private delegate Task<IModuleView?> ViewOf(Module target, ReferenceRelation? relation);
 
     /// <summary>鍵是記錄 Id，內層鍵是參照欄位 key；只含使用者看得到且有值的參照欄位。目標以讀取權判斷。</summary>
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, CancellationToken ct) =>
-        ResolveCoreAsync(module, perms.CanSee, ValuesOf(rows), (target, lineTrace) => gate.OpenReferencedAsync(target, lineTrace, false, ct), true, ct);
+        ResolveCoreAsync(module, perms.CanSee, ValuesOf(rows), (target, relation) => gate.OpenReferencedAsync(target, relation == ReferenceRelation.LineTrace, false, ct), true, ct);
 
-    /// <summary>同上，記錄來自關卡：欄位的可見性取自它們的視圖。</summary>
+    /// <summary>同上，記錄來自關卡：欄位的可見性取自它們的視圖，停用但有權看的參照欄位也解析。</summary>
     /// <param name="forExport">匯出與列印：標題同樣不能超出列印匯出的範圍（<see cref="IRecordGate.OpenReferencedAsync"/>）。</param>
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         IModuleView view, IReadOnlyList<VisibleRecord> rows, CancellationToken ct, bool forExport = false) =>
-        ResolveCoreAsync(view.Module, view.CanSee, ValuesOf(rows), (target, lineTrace) => gate.OpenReferencedAsync(target, lineTrace, forExport, ct), true, ct);
+        ResolveCoreAsync(view.Module, f => rows.Count > 0 && rows[0].Perms.CanSee(f), ValuesOf(rows), (target, relation) =>
+            relation == ReferenceRelation.Detail ? gate.OpenUpperAsync(view, target, forExport, ct)
+                : gate.OpenReferencedAsync(target, relation == ReferenceRelation.LineTrace, forExport, ct), true, ct);
 
     /// <summary>
     /// 同上，但每個目標模組（一般參照與明細追溯都算）用呼叫端逐層授權的結果，不在這裡重新以 Read 授權；回 null＝看不到。
@@ -66,13 +68,13 @@ public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, Refe
         async (target, _) => await access(target) is { } granted ? gate.With(granted) : null;
 
     private ViewOf With(Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct) =>
-        async (target, _) => await readAccess(target, ct) is { } perms ? gate.Referenced(target, perms) : null;
+        (target, _) => gate.OpenReferencedAsync(target, readAccess, ct);
 
     private static IEnumerable<(long Id, IReadOnlyDictionary<string, JsonElement?> Values)> ValuesOf(IEnumerable<Record> rows) =>
         rows.Select(r => (r.Id, (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(r.ValuesJson)));
 
     private static IEnumerable<(long Id, IReadOnlyDictionary<string, JsonElement?> Values)> ValuesOf(IEnumerable<VisibleRecord> rows) =>
-        rows.Select(r => (r.Id, r.VisibleValues));
+        rows.Select(r => (r.Id, r.ReferenceValues()));
 
     /// <param name="lineTraces">解析得了明細追溯；false 時明細追溯一律 Restricted。</param>
     private async Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveCoreAsync(
@@ -84,22 +86,22 @@ public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, Refe
             .Where(f => f is { Type: FieldType.Reference, Config.RefTarget: not null } && canSee(f)).ToList();
         if (fields.Count == 0) return result;
 
-        // (目標, 是否明細追溯, 記錄, 欄位 key, 參照鍵)
-        var refs = new List<(ReferenceTarget Target, bool LineTrace, long RecordId, string FieldKey, string Key)>();
+        // (目標, 關係, 記錄, 欄位 key, 參照鍵)：明細追溯與連回上層明細的欄位各有自己的判準，其他關係一視同仁
+        var refs = new List<(ReferenceTarget Target, ReferenceRelation? Relation, long RecordId, string FieldKey, string Key)>();
         foreach (var (id, values) in rows)
             foreach (var f in fields)
                 if (values.TryGetValue(f.Key, out var v) && v is { ValueKind: not JsonValueKind.Null } value
                     && ReferenceHandler.KeyOf(value) is { } key)
-                    refs.Add((f.Config.RefTarget!, f.Config.Relation == ReferenceRelation.LineTrace, id, f.Key, key));
+                    refs.Add((f.Config.RefTarget!, f.Config.Relation is ReferenceRelation.LineTrace or ReferenceRelation.Detail ? f.Config.Relation : null, id, f.Key, key));
 
-        foreach (var group in refs.GroupBy(r => (r.Target, r.LineTrace)))
+        foreach (var group in refs.GroupBy(r => (r.Target, r.Relation)))
         {
             var keys = group.Select(r => r.Key).Distinct().ToList();
             var infos = group.Key.Target.Kind == ReferenceTarget.EntityKind
                 ? await ResolveEntityAsync(group.Key.Target.Key, keys, ct)
-                : group.Key.LineTrace && !lineTraces
+                : group.Key.Relation == ReferenceRelation.LineTrace && !lineTraces
                     ? keys.ToDictionary(k => k, Restricted)
-                    : await ResolveModuleAsync(group.Key.Target.Key, group.Key.LineTrace, keys, viewOf, ct);
+                    : await ResolveModuleAsync(group.Key.Target.Key, group.Key.Relation, keys, viewOf, ct);
             foreach (var r in group)
             {
                 if (!result.TryGetValue(r.RecordId, out var map)) result[r.RecordId] = map = new();
@@ -128,11 +130,12 @@ public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, Refe
     /// 列與它們的上層各一次批次讀，都套同一個範圍（各層交集，逐層連回根表頭）。
     /// </summary>
     private async Task<Dictionary<string, ReferenceInfo>> ResolveModuleAsync(
-        string moduleKey, bool lineTrace, List<string> keys, ViewOf viewOf, CancellationToken ct)
+        string moduleKey, ReferenceRelation? relation, List<string> keys, ViewOf viewOf, CancellationToken ct)
     {
+        var lineTrace = relation == ReferenceRelation.LineTrace;
         var target = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
         if (!target.IsReadable() || lineTrace && !ModuleRelations.IsDetail(target!)
-            || await viewOf(target!, lineTrace) is not { TitleVisible: true } view || lineTrace && view.Parent is not { TitleVisible: true })
+            || await viewOf(target!, relation) is not { TitleVisible: true } view || lineTrace && view.Parent is not { TitleVisible: true })
             return keys.ToDictionary(k => k, Restricted);
 
         var found = await view.ByIdsAsync(keys.Select(IdOf).OfType<long>().ToList(), ct);

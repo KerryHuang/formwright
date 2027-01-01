@@ -76,7 +76,7 @@ public sealed class DeleteRecordChecks(
 
         // 清空參照也算寫入：要清空的是凍結的貢獻欄位（貢獻者已關閉）就整筆不刪（共用主檔設計 §7 凍結第 5 點）；
         // 來源使用者看不到時只回通用訊息，不帶欄位標籤與應用程式名稱（複審 N2），鎖本身照擋
-        if (await locks.RejectClearAsync(cleared, (r, f) => disclosure.VisibleAsync(r, f, ct), ct) is { } frozenMessage)
+        if (await locks.RejectClearAsync(cleared, (r, f) => disclosure.AllVisibleAsync([(r, f)], ct), ct) is { } frozenMessage)
             return (null, ServiceResult.Conflict(frozenMessage));
         return (new DeleteRecordCheck(record, module, plan), null);
     }

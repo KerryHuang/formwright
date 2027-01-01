@@ -2,7 +2,6 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
-using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -18,8 +17,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
 public class PreviewRowHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
     ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, FromUserFill fromUser, PerUnitPrice perUnit,
-    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs, LinePickStep linePick,
-    IRecordGate gate)
+    ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs, LinePickStep linePick)
     : IRequestHandler<PreviewRowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PreviewRowRequest request, CancellationToken ct)
@@ -111,11 +109,13 @@ public class PreviewRowHandler(
         var references = (await resolver.ResolveAsync(module, perms, [shown], ct)).GetValueOrDefault(shown.Id) ?? [];
         return ServiceResult.Success(new RowPreviewResponse(patch, effective, references));
 
-        // 已存的列：要屬於本模組，而且根表頭記錄在讀取範圍內（明細與子表由關卡逐層連回）。保存值只拿來判斷有沒有改挑，不回給讀者
+        // 已存的列：要屬於本模組，而且根表頭記錄在讀取範圍內（明細與子表逐層連回，和關卡同一條鏈）。
+        // 保存值取自判斷範圍的那一次查詢：分兩次讀，中間移出範圍又改了值時，回應的成敗會透露範圍外的新值。它只拿來判斷有沒有改挑，不回給讀者
         async Task<bool> InScopeAsync(long id)
         {
-            if (await gate.OpenAsync(module, ct) is not { } view || !(await view.InScopeIdsAsync([id], ct)).Contains(id)
-                || await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
+            if (await DetailChain.AuthorizedAsync(module, modules, guard, PermissionAction.Read, ct) is not { } chain) return false;
+            var scope = chain.Chain.OnTarget(DetailChain.Combined(chain.Layers));
+            if ((await records.ListInScopeAsync(module.Id, [id], scope, ct)).FirstOrDefault(r => r.Id == id) is not { DeleteFlag: false } row) return false;
             saved = RecordValueProcessor.Parse(row.ValuesJson);
             return true;
         }

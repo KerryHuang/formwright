@@ -70,19 +70,22 @@ public class RecordScopePlanTests(ITestOutputHelper output) : DesignerTestBase
         foreach (var (name, header) in new[] { ("全部", RecordScope.All), ("只看建立者", RecordScope.Owners(["sales01"])) })
         {
             var scope = header.UnderParent(toHead).UnderParent(toLine).And(header); // 同 DetailChain.RowsOf
-            await CheckAsync($"{name}／單一上層", async () => (await records.ListByRefInScopeAsync(subLinkId, keys[2], scope, default)).Rows.Count);
-            await CheckAsync($"{name}／25 個上層", async () => (await records.ListByRefKeysInScopeAsync(subLinkId, keys, scope, default)).Matches.Count);
-            await CheckAsync($"{name}／50 個 id 取值", async () => (await records.ListInScopeAsync(sub, ids, scope, default)).Count);
-            await CheckAsync($"{name}／50 個 id 只判斷", async () => (await records.ListVisibleIdsAsync(sub, ids, scope, default)).Count);
+            // 子表第 g 筆的上層是明細第 (g+1)/2 筆，再上層同理；id 是偶數的建立者才是 sales01，根表頭與列自己都要符合
+            long[] Expected(IEnumerable<long> of) => [.. of.Where(id => header.IsAll || id % 2 == 0 && ((id - SubBase + 1) / 2 + 1) / 2 % 2 == 0)];
+            await CheckAsync($"{name}／單一上層", Expected([SubBase + 7, SubBase + 8]), async () => (await records.ListByRefInScopeAsync(subLinkId, keys[3], scope, default)).Rows.Select(r => r.Id));
+            await CheckAsync($"{name}／25 個上層", Expected(ids), async () => (await records.ListByRefKeysInScopeAsync(subLinkId, keys, scope, default)).Matches.Select(m => m.Record.Id));
+            await CheckAsync($"{name}／50 個 id 取值", Expected(ids), async () => (await records.ListInScopeAsync(sub, ids, scope, default)).Select(r => r.Id));
+            await CheckAsync($"{name}／50 個 id 只判斷", Expected(ids), async () => await records.ListVisibleIdsAsync(sub, ids, scope, default));
         }
         // U4：只有 id 時先查屬於哪個模組，再依模組讀
-        await CheckAsync("50 個 id 定位", async () => (await records.LocateAsync(ids, default)).Count);
+        await CheckAsync("50 個 id 定位", ids, async () => (await records.LocateAsync(ids, default)).Select(r => r.Id));
         slow.Should().BeEmpty(string.Join("\n\n", slow));
 
-        async Task CheckAsync(string name, Func<Task<int>> query)
+        async Task CheckAsync(string name, IReadOnlyCollection<long> expected, Func<Task<IEnumerable<long>>> query)
         {
             _capture.Last = null;
-            (await query()).Should().BeGreaterThan(0, name);
+            expected.Should().NotBeEmpty(name);
+            (await query()).Should().BeEquivalentTo(expected, name);
             var (text, parameters) = _capture.Last ?? throw new InvalidOperationException(name + "：沒有攔到查詢");
             var plan = JsonDocument.Parse(await ExplainAsync(sql, "EXPLAIN (ANALYZE, FORMAT JSON) " + text, parameters)).RootElement[0];
             var scans = Scans(plan.GetProperty("Plan")).ToList();

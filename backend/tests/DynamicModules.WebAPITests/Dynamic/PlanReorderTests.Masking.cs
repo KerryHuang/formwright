@@ -1,9 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
 
@@ -113,6 +122,91 @@ public abstract partial class PlanReorderTests
             }
             var catalog = await OkAsync(await Admin.GetAsync($"{Base}/reports/catalog/{Run}"));
             catalog.Should().Contain("建議項數").And.NotContain("請購單號");
+        }
+
+        /// <summary>直接寫動作範圍：讀取與列印匯出各自的資料範圍（共用主檔才能從權限頁分開設，這裡用同一份資料做出來）。</summary>
+        private void ActionScopes(string module, long group, string read, string export) => Db(db =>
+        {
+            var id = db.Set<Module>().Single(m => m.Key == module).Id;
+            db.Set<ModuleActionScope>().RemoveRange(db.Set<ModuleActionScope>().Where(s => s.ModuleId == id && s.GroupId == group));
+            foreach (var action in Enum.GetValues<PermissionAction>())
+                db.Set<ModuleActionScope>().Add(new ModuleActionScope
+                {
+                    ModuleId = id, GroupId = group, Action = action,
+                    Scope = (action switch { PermissionAction.Read => read, PermissionAction.PrintExport => export, _ => "all" }) == "all" ? DataScope.All : DataScope.Own
+                });
+            return db.SaveForTests();
+        });
+
+        /// <summary>
+        /// vg1 U4 必修 4：匯出與列印組單號時，那張單據要同時在讀取與列印匯出的範圍內；畫面與 MCP 只看讀取。
+        /// 對單據完全沒有列印匯出權時照單據匯出的規則只看讀取（T-26）。表頭與結果明細都算。
+        /// </summary>
+        [Theory]
+        [InlineData("all", "own")]
+        [InlineData("own", "all")]
+        [InlineData("all", "all")]
+        [InlineData("all", "none")]
+        public async Task U4R2_OutputNumbers_InExportAndPrint_FollowBothScopes(string read, string export)
+        {
+            await OpenAsync();
+            await PrintTemplateAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            var run = await RunAsync();
+            var number = run.Rows.Values.Single().Pr!;
+            var group = await GroupAsync("只看補貨檢查", Reader);
+            await GrantAsync(Run, group, ["read", "printExport"]);
+            await GrantAsync(Pr, group, export == "none" ? ["read"] : ["read", "printExport"]);
+            ActionScopes(Pr, group, read, export);
+
+            foreach (var (name, text) in await EverywhereAsync(Reader, run.Id))
+            {
+                if (name == "history") continue;
+                var shown = read == "all" && (name is not ("export" or "print") || export != "own");
+                text.Contains(number).Should().Be(shown, name);
+                if (name != "print" || !shown) text.Contains(NoAccess).Should().Be(!shown, name);   // 列印另有讀不到的品項，也是「（無權限）」
+            }
+        }
+
+        /// <summary>
+        /// vg1 U4 必修 7：同一個 scope 裡換操作者、換用途（讀取／匯出）、進出系統身分，單號都要重新判斷，兩個方向都不沿用前一次的結果。
+        /// </summary>
+        [Theory]
+        [InlineData("admin,reader,admin")]
+        [InlineData("reader,admin,reader")]
+        [InlineData("reader,system,reader")]
+        [InlineData("reader,reader-export,reader,reader-export")]
+        [InlineData("reader-export,reader,reader-export")]
+        [InlineData("admin-export,reader-export,admin-export")]
+        public async Task U4R2_OutputNumbers_AreNotSharedAcrossReadersOrPurposes(string order)
+        {
+            await OpenAsync();
+            await ItemAsync("螺絲包", 200, 500);
+            var run = await RunAsync();
+            var number = run.Rows.Values.Single().Pr!;
+            var group = await GroupAsync("只看補貨檢查", Reader);
+            await GrantAsync(Run, group, ["read", "printExport"]);
+            await GrantAsync(Pr, group, ["read", "printExport"], scope: "own");
+            var exporting = order.Contains("reader-export") && order.Contains("reader,");
+            if (exporting) ActionScopes(Pr, group, "all", "own");   // 讀得到、匯不出
+
+            using var scope = App.Services.CreateScope();
+            var (sender, system) = (scope.ServiceProvider.GetRequiredService<ISender>(), scope.ServiceProvider.GetRequiredService<ISystemIdentity>());
+            foreach (var step in order.Split(','))
+            {
+                using var acting = ActingScope.Begin(step.StartsWith("admin") ? "admin" : Reader);
+                using var identity = step == "system" ? system.Enter(null) : null;
+                var export = step.EndsWith("-export");
+                var result = await sender.Send(export ? (IRequest<ServiceResult>)new ExportRecordsRequest(Run, "csv", null, [], [], null, null) : new GetRecordRequest(run.Id));
+                result.IsSuccess.Should().BeTrue(result.Message);
+                var text = result.Data is DynamicRecordResponse record
+                    ? string.Join('|', record.Values.Values.Concat(record.Details![RunLine].SelectMany(d => d.Values.Values)).Select(v => v?.ToString())) + string.Join('|', (record.PlanOutputs ?? []).Select(o => "連結" + o.Title))
+                    : System.Text.Encoding.UTF8.GetString(((ExportFile)result.Data!).Content);
+                var shown = step is "admin" or "admin-export" || exporting && step == "reader";
+                // 系統身分讀的是保存值、不組字，只驗組給人看的連結照原操作者，以及前後的讀者都不沿用它的結果
+                if (step != "system") text.Contains(number).Should().Be(shown, $"{order} 的 {step}：{text}");
+                if (!export) text.Contains("連結" + number).Should().Be(shown);
+            }
         }
 
         /// <summary>T-P60 第 2、4 步：範圍是本人的人看不到別人建的；標題隱藏也看不到；刪掉的單據只有全部範圍的人看得到當時的單號；關閉後照同樣規則。</summary>

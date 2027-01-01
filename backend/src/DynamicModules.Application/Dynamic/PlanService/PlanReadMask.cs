@@ -12,17 +12,19 @@ namespace DynamicModules.Application.Dynamic.PlanService;
 /// 另記在 <see cref="EffectivePermissions.ComposedFieldIds"/>，由 <see cref="PlanOutputText"/> 依讀者組字後才顯示。
 /// 判斷不了（宣告失效、來源不在、讀不到）一律隱藏。
 /// </summary>
-public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, ICurrentUser user)
+public class PlanReadMask(PlanCatalog catalog, PlanDependencies dependencies, ICurrentUser user, ISystemIdentity system, IRequestChannel channel)
 {
     private sealed record Mask(IReadOnlySet<long> Hidden, IReadOnlySet<long> Outputs);
 
-    private readonly Dictionary<(string Plan, string User), Mask?> _cache = [];
+    /// <summary>來源讀不讀得到，系統身分與 MCP 通道的答案和使用者自己在畫面上不同，要分開記。</summary>
+    private readonly Dictionary<(string Plan, string User, bool System, RequestChannel Channel), Mask?> _cache = [];
 
     /// <param name="guard">由守衛傳自己進來（來源的讀取權也由它判斷），避免建構時循環。</param>
     public async Task<EffectivePermissions> ApplyAsync(Module module, EffectivePermissions perms, IDynamicAccessGuard guard, CancellationToken ct)
     {
         if (module.PlanKey is not { } key) return perms;
-        if (!_cache.TryGetValue((key, user.UserId), out var mask)) _cache[(key, user.UserId)] = mask = await BuildAsync(key, guard, ct);
+        var reader = (key, user.UserId, system.Active, channel.Channel);
+        if (!_cache.TryGetValue(reader, out var mask)) _cache[reader] = mask = await BuildAsync(key, guard, ct);
         // 不知道哪些欄位該遮就全部遮
         var fields = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToList();
         var hidden = mask is null ? fields.ToHashSet() : fields.Where(id => mask.Hidden.Contains(id) || mask.Outputs.Contains(id)).ToHashSet();

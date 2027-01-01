@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,6 +37,7 @@ public sealed class ScopeHookApp : TestApp
         {
             Wrap<IRecordRepository, ScopeHookRecords>(s);
             Wrap<ITaskRepository, ScopeHookTasks>(s);   // 任務列的記錄 stub（#539）
+            Wrap<IDynamicAccessGuard, ScopeHookGuard>(s);   // 授權之後、下一次授權之前（vg1 U4）：掛鉤的 Id 是模組 Id
         };
     }
 
@@ -56,6 +58,8 @@ public sealed class ScopeHookApp : TestApp
     public class ScopeHookRecords : ScopeHookProxy;
 
     public class ScopeHookTasks : ScopeHookProxy;
+
+    public class ScopeHookGuard : ScopeHookProxy;
 
     public class ScopeHookProxy : System.Reflection.DispatchProxy
     {
@@ -95,6 +99,7 @@ public sealed class ScopeHookApp : TestApp
         /// </summary>
         private static bool Touches(string method, object?[] args, object? task, long id)
         {
+            if (method.StartsWith("Authorize", StringComparison.Ordinal) && args.OfType<Domain.Entities.Dynamic.Module>().LastOrDefault() is { } module) return module.Id == id;   // 守衛：被授權的那個模組
             if (args.Length > 1 && args[1] is IReadOnlyCollection<long> ids && ids.Contains(id)) return true;
             if (method == nameof(IRecordRepository.ListByRefInScopeAsync) && args.Length > 1 && args[1] is string refKey
                 && refKey == id.ToString(System.Globalization.CultureInfo.InvariantCulture)) return true;

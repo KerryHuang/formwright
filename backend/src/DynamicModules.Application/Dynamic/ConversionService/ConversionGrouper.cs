@@ -30,7 +30,7 @@ public class ConversionGrouper(
     /// <summary>讀者可用的分組設定；Row 是「每列一組」。</summary>
     public sealed record Access(bool Row, IReadOnlyList<Part> Parts);
 
-    private readonly Dictionary<(long Module, long Id), (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> _cache = new();
+    private readonly Dictionary<(long Module, long Id, string Scope), (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> _cache = new();
 
     /// <summary>
     /// 讀者看不到任何一個分組欄位（含 via 欄位、via 目標模組沒有讀取權）回 null（呼叫端回 403）；轉換沒有分組不會呼叫。
@@ -118,13 +118,15 @@ public class ConversionGrouper(
     /// </summary>
     private async Task<(IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible)> OwnerValuesAsync(Part part, long id, CancellationToken ct)
     {
-        if (_cache.TryGetValue((part.Owner.Id, id), out var cached)) return cached;
+        // 鍵帶範圍：同一個 scope 可能換操作者，不沿用別人的判斷
+        var key = (part.Owner.Id, id, part.OwnerPerms.Records.Canonical());
+        if (_cache.TryGetValue(key, out var cached)) return cached;
         (IReadOnlyDictionary<string, JsonElement?>? Values, bool Visible) result;
         if ((await records.ListInScopeAsync(part.Owner.Id, [id], part.OwnerPerms.Records, ct)).FirstOrDefault() is { } row)
             result = (row.DeleteFlag ? null : RecordValueProcessor.Parse(row.ValuesJson), true);
         else
             result = (null, (await records.ListExistingAsync(part.Owner.Id, [id], ct)).Count == 0);
-        _cache[(part.Owner.Id, id)] = result;
+        _cache[key] = result;
         return result;
     }
 
