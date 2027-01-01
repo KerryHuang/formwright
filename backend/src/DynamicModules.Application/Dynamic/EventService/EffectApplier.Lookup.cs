@@ -38,12 +38,8 @@ public partial class EffectApplier
         if (!lookup.AsSystem && (perms is null || UsedFieldIds(lookup).Any(id => !fields.TryGetValue(id, out var f) || !perms.CanSee(f))))
             return (null, null);
 
-        var found = await Lookups.RowsAsync(source, conditions, ct);
-        // 資料範圍一律在資料庫判斷（hr1b，RecordScopeCheck）：本部門、記錄主體等範圍不能只比建立者
-        var inScope = perms is null || perms.Records.IsAll || found.Count == 0 ? null
-            : await Records.ListVisibleIdsAsync(source.Id, found.Select(r => r.Record.Id).ToList(), perms.Records, ct, includeDeleted: true);
-        var rows = found
-            .Where(r => inScope is null || inScope.Contains(r.Record.Id))
+        // 資料範圍一律在資料庫判斷，而且和取值是同一次查詢：分兩次讀，中間換了主體會把範圍外時的值寫進目標
+        var rows = (await Lookups.RowsAsync(source, conditions, ct, perms?.Records))
             .Where(r => lookup.ActiveFieldId is not { } active || r.Values.GetValueOrDefault($"f_{active}") is { ValueKind: JsonValueKind.True })
             .ToList();
         return rows.Count switch

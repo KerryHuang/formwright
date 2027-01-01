@@ -5,12 +5,15 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -21,6 +24,43 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 public class EventLookupChainTests : EffectsTestBase
 {
     protected override bool ScopePerRequest => true;
+
+    /// <summary>依值查記錄（<see cref="IRecordRepository.ListWhereValuesInAsync"/>）做完後執行：模組 id 與那個請求的服務。</summary>
+    private Action<long, IServiceProvider>? _afterValuesRead;
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        var original = services.Last(d => d.ServiceType == typeof(IRecordRepository));
+        services.Remove(original);
+        services.Add(new ServiceDescriptor(typeof(IRecordRepository), sp =>
+        {
+            var proxy = System.Reflection.DispatchProxy.Create<IRecordRepository, HookedRecords>();
+            var hook = (HookedRecords)(object)proxy;
+            hook.Inner = (IRecordRepository)(original.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, original.ImplementationType!));
+            hook.After = module => _afterValuesRead?.Invoke(module, sp);
+            return proxy;
+        }, original.Lifetime));
+    }
+
+    public class HookedRecords : System.Reflection.DispatchProxy
+    {
+        public IRecordRepository Inner { get; set; } = null!;
+        public Action<long> After { get; set; } = _ => { };
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            object? result;
+            try { result = method!.Invoke(Inner, args); }
+            catch (System.Reflection.TargetInvocationException e) { throw e.InnerException!; }
+            if (method.Name == nameof(IRecordRepository.ListWhereValuesInAsync))
+            {
+                ((Task)result!).GetAwaiter().GetResult();
+                After((long)args![0]!);
+            }
+            return result;
+        }
+    }
 
     private sealed record Map(string Key, long Code, long Value, long Active);
 
@@ -245,6 +285,32 @@ public class EventLookupChainTests : EffectsTestBase
         var r = await CompleteDoc(s, memo: null, user: "sales01");
         r.IsConflict.Should().BeTrue(r.Message);
         r.Message.Should().NotContain("別人的值");
+        MoveItems(s).Should().BeEmpty("整筆回滾");
+    }
+
+    /// <summary>
+    /// 範圍判斷和取值是同一次查詢（vg1 U4 修正輪必修 1 的同類）：對照列讀出之後才換主體、改值，
+    /// 判斷當下不在範圍內就是查不到，不會把範圍外時的值寫進觸發者看得到的單據。
+    /// </summary>
+    [Fact]
+    public async Task U4R2_Lookup_as_user_never_writes_a_value_read_outside_the_scope()
+    {
+        var (s, m) = await Build("klr", asSystem: false);
+        await AddMapRow(m, "R1", "別人的值", active: true);
+        await GrantSales(s, m, hidden: null, scope: DataScope.Own);
+        var moduleId = Db.Context.Set<Module>().Single(x => x.Key == m.Key).Id;
+        var fired = false;
+        _afterValuesRead = (module, sp) =>
+        {
+            if (module != moduleId || fired) return;
+            fired = true;
+            sp.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => r.ModuleId == moduleId)
+                .ExecuteUpdate(u => u.SetProperty(r => r.OwnerUserId, "sales01"));
+        };
+
+        var r = await CompleteDoc(s, memo: null, user: "sales01");
+        fired.Should().BeTrue("掛鉤要在查表讀出對照列之後觸發");
+        r.IsConflict.Should().BeTrue(r.Message);
         MoveItems(s).Should().BeEmpty("整筆回滾");
     }
 
