@@ -142,7 +142,6 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         await db.Set<TaskRuleRun>().Where(r => ruleIds.Contains(r.RuleId)).ExecuteDeleteAsync(ct);
         await db.Set<TaskRuleTask>().Where(t => ruleIds.Contains(t.RuleId)).ExecuteDeleteAsync(ct);
         await db.Set<TaskRule>().Where(r => r.ModuleId == module.Id).ExecuteDeleteAsync(ct);
-        await PlanEvidence.LoseReferrersAsync(db, db.Set<RecordIndex>().Where(i => recordIds.Contains(i.RecordId)), ct);
         await db.Set<RecordHistory>().Where(h => recordIds.Contains(h.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<RecordAmendment>().Where(a => recordIds.Contains(a.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<RecordIndex>().Where(i => recordIds.Contains(i.RecordId)).ExecuteDeleteAsync(ct);
@@ -163,7 +162,6 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         // 選項依欄位 ID 從資料庫推導，不採信呼叫端（權限軸設計 §7.4、§25 審查修正）
         var optionIds = await db.Set<FieldOption>().AsNoTracking().Where(o => ids.Contains(o.FieldId)).Select(o => o.Id).ToListAsync(ct);
         AuthorizationWriteScope.Demand(AuthorizationBatchEntry.PurgeFields, fieldIds: ids, optionIds: optionIds);
-        await PlanEvidence.LoseFieldHistoryAsync(db, ids, ct);
         await db.Set<RecordHistory>().Where(h => h.FieldId != null && ids.Contains(h.FieldId.Value)).ExecuteDeleteAsync(ct);
         await db.Set<RecordIndex>().Where(i => ids.Contains(i.FieldId)).ExecuteDeleteAsync(ct);
         await db.Set<FieldPermission>().Where(p => ids.Contains(p.FieldId)).ExecuteDeleteAsync(ct);
@@ -179,6 +177,8 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         var fieldIds = await db.Set<Field>().AsNoTracking()
             .Where(f => moduleIds.Contains(f.ModuleId) || targetFields.Contains(f.Id)).Select(f => f.Id).ToListAsync(ct);
         var optionIds = await db.Set<FieldOption>().AsNoTracking().Where(o => fieldIds.Contains(o.FieldId)).Select(o => o.Id).ToListAsync(ct);
+        // 值被拿掉之前：被這些欄位指到的計畫產出之後不能再回收（刪欄位、區塊、模組、應用程式都經過這裡）
+        await PlanEvidence.LoseByFieldsAsync(db, fieldIds, ct);
 
         await AuthorizationWriteScope.RunAsync(
             AuthorizationPermit.Cleanup(moduleIds, programCodes, fieldIds.Concat(targetFields), optionIds),

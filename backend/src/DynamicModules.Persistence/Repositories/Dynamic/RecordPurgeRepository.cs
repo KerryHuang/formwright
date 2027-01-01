@@ -99,7 +99,7 @@ public class RecordPurgeRepository(DynamicDbContext db, ISqlDialect dialect) : I
         await NotificationsAsync("amendment", await db.Set<RecordAmendment>().Where(a => ids.Contains(a.RecordId)).Select(a => a.Id).ToListAsync(ct), ct);
         await db.Set<RecordAmendment>().Where(a => ids.Contains(a.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<TraceTotalBaseline>().Where(b => ids.Contains(b.RecordId)).ExecuteDeleteAsync(ct);
-        await PlanEvidence.LoseReferrersAsync(db, db.Set<RecordIndex>().Where(i => ids.Contains(i.RecordId)), ct);
+        await PlanEvidence.LoseByRecordsAsync(db, ids, ct);
         // 執行紀錄留著產出單據的標題快照，單據清掉時一起清
         await db.Set<PlanOutput>().Where(o => ids.Contains(o.RunRecordId) || ids.Contains(o.OutputRecordId)).ExecuteDeleteAsync(ct);
         // 事實與沖銷關係只有編號：另一端還在就保留，刪掉會解開來源的已記帳鎖、讓同一個事件或沖銷可以再做一次（D-23）

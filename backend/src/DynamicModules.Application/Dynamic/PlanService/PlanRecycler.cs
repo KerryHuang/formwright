@@ -13,17 +13,14 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.PlanService;
 
 /// <summary>
-/// 回收舊建議（s4p 設計 §8.2 第 4 點、D-64、D-66、D-69、D-70）：刪掉這個計畫先前產生、仍在起始狀態、沒有人動過的單據，計算之前做。
+/// 回收舊建議（s4p 設計 §8.2 第 4 點、D-64、D-66、D-69、D-70）：刪掉這個計畫先前產生、仍在起始狀態、和產出完成時完全一樣的單據，計算之前做。
 /// 判斷不了一律保留；有要刪的先回 409 請人確認，確認鍵寫明是哪幾張，之後多出來的要重新確認。
 /// </summary>
 public class PlanRecycler(
-    IPlanRepository plans, IRecordRepository records, IModuleRepository modules, ITaskRepository tasks, ITraceTotalRepository traces,
+    IPlanRepository plans, IRecordRepository records, IModuleRepository modules, ITraceTotalRepository traces,
     DeleteRecordChecks checks, PeriodLockIndex periods, IRequestHandler<DeleteRecordRequest, ServiceResult> delete, PlanOutputText text, WriteAcknowledgement ack, ISystemIdentity system)
 {
     private const int MaxListed = 20;
-
-    /// <summary>不算有人動過的歷程來由；其餘（含沒有來由的）都算。</summary>
-    private static readonly string?[] Harmless = [HistoryCauses.Recompute, HistoryCauses.AppReopen, HistoryCauses.OrgSync, HistoryCauses.RefCleared];
 
     public async Task<(int Count, ServiceResult? Failure)> RunAsync(ResolvedPlan plan, CancellationToken ct)
     {
@@ -61,7 +58,8 @@ public class PlanRecycler(
     }
 
     /// <summary>
-    /// 回收判準（s4p 設計 D-115）：產出後沒有任何人碰過、刪了也不會動到別的記錄的單據；任何一項不成立、證據不足或證據被清掉都不在結果裡（保留）。
+    /// 回收判準（s4p 設計 D-115）：和產出完成那一刻完全一樣、刪了也不會動到別的記錄的單據。不分是誰改的（系統也算）；
+    /// 任何一項不成立、沒有新版基準或證據被清掉都不在結果裡（保留）。
     /// 確認前與實際刪除前都用這一支。鍵是產出來源 Id。
     /// </summary>
     private async Task<Dictionary<long, Record>> UntouchedAsync(IReadOnlyList<PlanOutput> outputs, IReadOnlyDictionary<long, Module> targets, CancellationToken ct)
@@ -69,55 +67,44 @@ public class PlanRecycler(
         var found = new List<Candidate>();
         foreach (var o in outputs)
         {
-            if (o.MaxHistoryId == PlanOutput.EvidenceLost) continue;
+            if (o.MaxHistoryId == PlanOutput.EvidenceLost || PlanBaseline.Parse(o.DetailIdsJson) is not { } baseline) continue;
             var target = targets[o.OutputModuleId];
             if (await records.GetAsync(o.OutputRecordId, ct) is not { DeleteFlag: false } record || record.ModuleId != target.Id) continue;
             var values = RecordValueProcessor.Parse(record.ValuesJson);
             if (target.Workflow is { } wf && (wf.StateOf(values) ?? wf.InitialOptionId) != wf.InitialOptionId) continue;
-            if (JsonSerializer.Deserialize<HashSet<long>>(o.DetailIdsJson) is not { } baseline) continue;
             var (live, all) = (new Dictionary<long, Record>(), new HashSet<long>());
             await PlanDetails.CollectAsync(target, [record.Id], modules, records, live, all, ct);
-            if (baseline.SetEquals(live.Keys)) found.Add(new Candidate(o, target, record, baseline, [record, .. live.Values], [record.Id, .. all]));
+            found.Add(new Candidate(o, target, record, baseline, [record, .. live.Values], [record.Id, .. all]));
         }
         var result = new Dictionary<long, Record>();
         if (found.Count == 0) return result;
 
-        // 歷程、簽核與變更紀錄、任務一次取，再逐張判斷
+        // 快照與簽核、變更紀錄等痕跡一次取，再逐張判斷
         var ids = found.SelectMany(c => c.AllIds).ToHashSet();
-        var history = (await plans.ListHistoryAfterAsync(ids, found.Min(c => c.Output.MaxHistoryId), ct)).ToLookup(h => h.RecordId);
-        // 基準之後新增過的明細，刪掉了也留有新增的歷程；沒有歷程的看不出是什麼時候來的
-        var known = await plans.MaxHistoryIdsAsync(found.SelectMany(c => c.AllIds.Where(id => id != c.Record.Id && !c.Baseline.Contains(id))).ToList(), ct);
+        var trace = await plans.ListTraceAsync(ids, ct);
         var marked = await plans.ListMarkedAsync(ids, ct);
-        var handled = new HashSet<long>();
-        foreach (var task in await tasks.ListByRecordIdsAsync(ids, ct))
-            if (await HandledAsync(task, ct)) handled.Add(task.RecordId!.Value);
 
         foreach (var c in found)
         {
-            if (c.AllIds.Any(id => marked.Contains(id) || handled.Contains(id))) continue;
-            if (c.AllIds.Any(id => id != c.Record.Id && !c.Baseline.Contains(id) && !known.ContainsKey(id))) continue;
-            var after = c.AllIds.SelectMany(id => history[id]).Where(h => h.Id > c.Output.MaxHistoryId).ToList();
-            if (after.Any(h => !Harmless.Contains(h.Cause))) continue;
-            // 存基準時清掉了修改章；之後蓋上的章要有一筆系統歷程說明，沒有就是有人存過檔、傳過附件或被改過定義
-            if (c.Live.Any(r => r.ModifiedTime is { } at && !after.Any(h => h.RecordId == r.Id && h.ChangedTime >= at))) continue;
+            if (PlanDetails.Snapshot(c.Live.Skip(1).Select(r => r.Id), c.AllIds, trace).Stamp != c.Baseline.Stamp || c.AllIds.Any(marked.Contains)) continue;
             if (await EntangledAsync(c, ct)) continue;
             if (await periods.RecordHitAsync(c.Target, RecordValueProcessor.Parse(c.Record.ValuesJson), ct) is not null) continue;
             using (system.Enter(c.Record.OwnerUserId))
             {
                 if ((await checks.RunAsync(c.Record.Id, c.Record.RowVersion, ct)).Check is not { } check) continue;
                 // 連帶刪除只能是自己的明細，而且不清空任何別的記錄（D-70）
-                if (check.Plan.ToClear.Count == 0 && check.Plan.ToDelete.All(r => c.Baseline.Contains(r.Id))) result[c.Output.Id] = c.Record;
+                if (check.Plan.ToClear.Count == 0 && check.Plan.ToDelete.All(r => c.Baseline.Details.Contains(r.Id))) result[c.Output.Id] = c.Record;
             }
         }
         return result;
     }
 
     /// <summary>Live 是表頭與目前的明細；AllIds 另含已刪除的明細。</summary>
-    private sealed record Candidate(PlanOutput Output, Module Target, Record Record, HashSet<long> Baseline, List<Record> Live, HashSet<long> AllIds);
+    private sealed record Candidate(PlanOutput Output, Module Target, Record Record, PlanBaseline Baseline, List<Record> Live, HashSet<long> AllIds);
 
     /// <summary>
-    /// 刪了會動到別的記錄：彙總欄位或履約欄位把它算進別的記錄；或有已刪除、還能還原的記錄指著它（還原時就接不回來）。
-    /// 還在的記錄指著它由刪除檢查擋。
+    /// 刪了會動到別的記錄：有別的記錄指著它（含已刪除、還能還原的，和停用的參照欄位，還原或重新啟用時就接不回來）；
+    /// 彙總欄位或履約欄位把它算進別的記錄。
     /// </summary>
     private async Task<bool> EntangledAsync(Candidate c, CancellationToken ct)
     {
@@ -127,12 +114,11 @@ public class PlanRecycler(
             if (!_sources.TryGetValue(rows.Key, out var source))
             {
                 var module = (await modules.GetByIdAsync(rows.Key, includeChildren: true, ct))!;
-                var incoming = (await modules.ListIncomingReferenceFieldsAsync(module.Key, ct)).Select(x => x.Field.Id).ToList();
                 var trace = _traces.Where(t => t.SourceModuleId == module.Id).Select(t => t.TraceFieldId).ToHashSet();
-                _sources[rows.Key] = source = new SourceLinks(module, incoming, await modules.ListRollupsBySourceModuleAsync(module.Id, ct),
+                _sources[rows.Key] = source = new SourceLinks(module, await plans.ListReferrerFieldsAsync(module.Key, ct), await modules.ListRollupsBySourceModuleAsync(module.Id, ct),
                     module.Blocks.SelectMany(b => b.Fields).Where(f => trace.Contains(f.Id)).Select(f => f.Key).ToList());
             }
-            if (source.Incoming.Count > 0 && await plans.AnyDeletedReferrerAsync(source.Incoming, rows.Select(r => r.Id).ToList(), c.AllIds, ct)) return true;
+            if (source.Incoming.Count > 0 && await plans.AnyReferrerAsync(source.Incoming, rows.Select(r => r.Id).ToList(), c.AllIds, ct)) return true;
             foreach (var row in rows)
             {
                 var values = RecordValueProcessor.Parse(row.ValuesJson);
@@ -144,22 +130,18 @@ public class PlanRecycler(
         return false;
     }
 
-    private sealed record SourceLinks(Module Module, List<long> Incoming, IReadOnlyList<(Module Parent, Field Rollup, Field Source)> Rollups, List<string> Trace);
+    private sealed record SourceLinks(Module Module, List<PlanReferrerField> Incoming, IReadOnlyList<(Module Parent, Field Rollup, Field Source)> Rollups, List<string> Trace);
 
     private List<TraceTotalSource>? _traces;
     private readonly Dictionary<long, SourceLinks> _sources = [];
-
-    /// <summary>人建的任務，或規則建的任務有人改過、留言、加了參與者或子任務。</summary>
-    private async Task<bool> HandledAsync(TaskItem task, CancellationToken ct) =>
-        task.CreatedBy is not null || task.RuleId is null || task.ModifiedBy is not null || task.AssigneeOverridden || task.DueOverridden
-        || task.Participants.Any(p => p.Reason != TaskParticipantReason.Assignee)
-        || await tasks.CountChildrenAsync(task.Id, ct) > 0
-        || (await tasks.ListCommentsAsync(task.Id, ct)).Any(c => c.Kind == TaskCommentKind.Comment || c.AuthorUserId is not null);
 }
 
 /// <summary>單據的明細與子表逐層：live 是目前的（追蹤中），all 是 Id、另含已刪除的（軟刪除不清索引）。</summary>
 internal static class PlanDetails
 {
+    /// <summary>單據目前的快照；產出完成時與回收前都用這一支。<paramref name="all"/> 是表頭與全部明細，含已刪除的。</summary>
+    public static PlanBaseline Snapshot(IEnumerable<long> details, IReadOnlyCollection<long> all, ILookup<long, string> trace) => PlanBaseline.Of(details, all.Order().SelectMany(id => trace[id]));
+
     public static async Task CollectAsync(Module parent, IReadOnlyCollection<long> parentIds, IModuleRepository modules, IRecordRepository records,
         Dictionary<long, Record> live, ISet<long> all, CancellationToken ct)
     {

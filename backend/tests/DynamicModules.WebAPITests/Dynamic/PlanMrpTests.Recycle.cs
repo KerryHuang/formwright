@@ -16,18 +16,18 @@ public abstract partial class PlanMrpTests
     /// 每案的起點都一樣：訂單要 5 個自製品，元件外購每個 2 支 → 一張工令草稿、一張請購草稿（元件兩種，兩列）。
     /// </summary>
     [Trait("Category", "Postgres")]
-    public sealed class Recycle : PlanMrpTests
+    public abstract class RecycleCases : PlanMrpTests
     {
-        private long _product, _leg, _screw, _order, _wo, _pr;
+        private protected long _product, _leg, _screw, _order, _wo, _pr;
 
-        private async Task FirstRunAsync(bool sales = true)
+        private protected async Task FirstRunAsync(bool sales = true)
         {
             await OpenMrpAsync(sales);
             (_product, _leg, _screw) = (await MakeAsync("邊桌"), await BuyAsync("桌腳"), await BuyAsync("螺絲包"));
             await BomAsync(_product, 1, (_leg, 2, 0), (_screw, 1, 0));
         }
 
-        private async Task SuggestedAsync()
+        private protected async Task SuggestedAsync()
         {
             await FirstRunAsync();
             _order = await OrderAsync((_product, 5, "2027-01-15"));
@@ -37,9 +37,9 @@ public abstract partial class PlanMrpTests
             _pr = R.Id((await ListAsync(Pr)).Single());
         }
 
-        private async Task<long> PrLineOfAsync(long item) => (await LinesOfAsync(_pr, PrLine)).Single(l => l["品項"].GetInt64() == item)["id"].GetInt64();
+        private protected async Task<long> PrLineOfAsync(long item) => (await LinesOfAsync(_pr, PrLine)).Single(l => l["品項"].GetInt64() == item)["id"].GetInt64();
 
-        private async Task<long> TaskAsync(long record)
+        private protected async Task<long> TaskAsync(long record)
         {
             var res = await Admin.PostAsJsonAsync($"{Base}/records/{record}/tasks", new { title = "先問供應商" });
             res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
@@ -47,7 +47,7 @@ public abstract partial class PlanMrpTests
         }
 
         /// <summary>規則在工令建立時自動建一個任務。</summary>
-        private async Task RuleAsync()
+        private protected async Task RuleAsync()
         {
             var (assignee, _, _) = await AddField(Admin, Wo, "user");
             await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Wo}/task-rules", new
@@ -57,10 +57,10 @@ public abstract partial class PlanMrpTests
             }));
         }
 
-        private long RuleTask() => Db(db => db.Set<TaskItem>().Single(t => t.RecordId == _wo && t.RuleId != null).Id);
+        private protected long RuleTask() => Db(db => db.Set<TaskItem>().Single(t => t.RecordId == _wo && t.RuleId != null).Id);
 
         /// <summary>自訂模組以參照指到請購單；回那筆記錄。</summary>
-        private async Task<(long Record, string Module, string Field)> ReferencedAsync(string onDelete)
+        private protected async Task<(long Record, string Module, string Field)> ReferencedAsync(string onDelete)
         {
             var module = await CreateModule(Admin);
             var (_, field, _) = await AddField(Admin, module, "reference", new { refTarget = new { kind = "module", key = Pr }, onDelete });
@@ -68,30 +68,15 @@ public abstract partial class PlanMrpTests
             return (await CreateAsync(module, new() { [await TitleKey(Admin, module)] = "引用請購", [field] = _pr }), module, field);
         }
 
-        /// <summary>
-        /// T-P34 第 3 步：有人動過、送出、掛了任務或刪了會動到別的記錄的單據都不刪，算進供給，整次不失敗；另一張沒人動過的照樣回收重建。
-        /// 確認鍵故意把全部產出都寫進去：自己多填的 Id 不會讓不該刪的變成可刪。
-        /// </summary>
-        [Theory]
-        [InlineData("wo-header")]
-        [InlineData("wo-reverted")]
-        [InlineData("wo-released")]
-        [InlineData("wo-material")]
-        [InlineData("wo-human-task")]
-        [InlineData("wo-line-task")]
-        [InlineData("wo-rule-task-comment")]
-        [InlineData("wo-rule-task-edited")]
-        [InlineData("wo-rule-task-participant")]
-        [InlineData("pr-line")]
-        [InlineData("pr-line-deleted")]
-        [InlineData("pr-line-added-then-deleted")]
-        [InlineData("pr-line-added")]
-        [InlineData("pr-submitted")]
-        [InlineData("pr-ref-restrict")]
-        [InlineData("pr-ref-cascade")]
-        [InlineData("pr-ref-setNull")]
-        [InlineData("pr-converted")]
-        public async Task TP34_Touched_IsKept(string touch)   // T-P34 第 3 步
+        /// <summary>任務掛在用料列上也算。明細沒有任務入口，直接寫。</summary>
+        private protected async Task TaskOnLineAsync()
+        {
+            var row = (await LinesOfAsync(_wo, WoMaterial))[0]["id"].GetInt64();
+            var id = await TaskAsync(_wo);
+            Rig.Db(db => { db.Set<TaskItem>().Single(t => t.Id == id).RecordId = row; return db.SaveForTests(); });
+        }
+
+        private protected async Task TP34_Touched_IsKeptAsync(string touch)
         {
             if (touch.StartsWith("wo-rule-task", StringComparison.Ordinal))
             {
@@ -161,14 +146,27 @@ public abstract partial class PlanMrpTests
                 (await Rig.GetAsync(r.Record)).GetProperty("values").GetProperty(r.Field).GetInt64().Should().Be(_pr, "也沒有被清空");
             }
         }
+    }
 
-        /// <summary>任務掛在用料列上也算。明細沒有任務入口，直接寫。</summary>
-        private async Task TaskOnLineAsync()
-        {
-            var row = (await LinesOfAsync(_wo, WoMaterial))[0]["id"].GetInt64();
-            var id = await TaskAsync(_wo);
-            Rig.Db(db => { db.Set<TaskItem>().Single(t => t.Id == id).RecordId = row; return db.SaveForTests(); });
-        }
+    /// <summary>動過工令草稿的保留；沒人碰過的規則任務照樣回收。</summary>
+    [Trait("Category", "Postgres")]
+    public sealed class RecycleWorkorder : RecycleCases
+    {
+        /// <summary>
+        /// T-P34 第 3 步：有人動過、送出、掛了任務或刪了會動到別的記錄的單據都不刪，算進供給，整次不失敗；另一張沒人動過的照樣回收重建。
+        /// 確認鍵故意把全部產出都寫進去：自己多填的 Id 不會讓不該刪的變成可刪。
+        /// </summary>
+        [Theory]
+        [InlineData("wo-header")]
+        [InlineData("wo-reverted")]
+        [InlineData("wo-released")]
+        [InlineData("wo-material")]
+        [InlineData("wo-human-task")]
+        [InlineData("wo-line-task")]
+        [InlineData("wo-rule-task-comment")]
+        [InlineData("wo-rule-task-edited")]
+        [InlineData("wo-rule-task-participant")]
+        public Task TP34_Touched_IsKept(string touch) => TP34_Touched_IsKeptAsync(touch);   // T-P34 第 3 步
 
         /// <summary>T-P34 第 2、3 步：規則自動建、沒人碰過任務的照樣回收。</summary>
         [Fact]
@@ -184,51 +182,6 @@ public abstract partial class PlanMrpTests
             (await ConfirmedMrpAsync()).Int("回收張數").Should().Be(2);
             (await AliveAsync(_wo)).Should().BeFalse();
             (await AllAsync(Wo)).Should().ContainSingle();
-        }
-
-        /// <summary>T-P34 第 1、2、6 步：沒確認時列出張數與單號、什麼都沒變；補貨與手開的不列；沒有可回收的直接執行。</summary>
-        [Fact]
-        public async Task TP34_Unconfirmed_ListsAndChangesNothing()   // T-P34 第 1、2、6 步
-        {
-            await SuggestedAsync();
-            var manual = await PrAsync(_screw, 1);
-            var runs = (await ListAsync(Mrp)).Count;
-            var nos = new[] { (await AllAsync(Wo)).Single()["工令號"].GetString()!, (await AllAsync(Pr)).Single(p => p["id"].GetInt64() == _pr)["請購單號"].GetString()! };
-
-            var (key, message) = await ConfirmKeyAsync();
-            key.Should().MatchRegex(@"^plan:prod-mrp:\d+(-\d+)?(\.\d+(-\d+)?)*$");
-            message.Should().Contain("2 張").And.ContainAll(nos);
-            (await ListAsync(Mrp)).Should().HaveCount(runs);
-            (await AliveAsync(_wo) && await AliveAsync(_pr)).Should().BeTrue();
-
-            var run = await MrpAsync(acknowledge: key);
-            run.Int("回收張數").Should().Be(2);
-            (await AliveAsync(_wo) || await AliveAsync(_pr)).Should().BeFalse();
-            (await AliveAsync(manual)).Should().BeTrue("手開的不屬於這個計畫");
-            (await RequisitionedAsync()).Where(l => l.Pr != manual).Select(l => (l.Item, l.Qty)).Should().BeEquivalentTo([(_leg, 10m), (_screw, 4m)], "手開的 1 個算進供給");
-
-            // 改過之後沒有可回收的：直接執行
-            await SetAsync(Wo, (await WoOfAsync(_product))!["id"].GetInt64(), ("備註", "已排程"));
-            await SetAsync(Pr, (await RequisitionedAsync()).First(l => l.Pr != manual).Pr, ("備註", "已詢價"));
-            (await MrpAsync()).Int("回收張數").Should().Be(0);
-        }
-
-        /// <summary>T-P34 第 4 步：刪掉「為訂單」指的訂單、整合停用再啟用的整批重算，都不算有人改過；歷程帶來由。</summary>
-        [Fact]
-        public async Task TP34_SystemClearsAndRecompute_StillRecycled()   // T-P34 第 4 步
-        {
-            await SuggestedAsync();
-            (await WoOfAsync(_product))!["為訂單（參考）"].GetInt64().Should().Be(_order);
-            await DeleteRecordAsync(_order);
-            (await WoOfAsync(_product))!.Should().NotContainKey("為訂單（參考）");
-            Db(db => db.Set<RecordHistory>().Where(h => h.RecordId == _wo).OrderByDescending(h => h.Id).First().Cause).Should().Be("refCleared");
-            foreach (var enabled in new[] { false, true })
-                await OkAsync(await Admin.PutAsJsonAsync($"{Base}/apps/purchase/integrations/fromInventory", new { enabled }));
-
-            var run = await ConfirmedMrpAsync();
-            run.Int("回收張數").Should().Be(2);
-            (await AllAsync(Wo)).Should().BeEmpty("訂單沒了就沒有需求");
-            (await ListAsync(Pr)).Should().BeEmpty();
         }
 
         /// <summary>T-P34 第 5 步：拿到 409 之後才有人改的保留。</summary>
@@ -268,6 +221,76 @@ public abstract partial class PlanMrpTests
             run.Int("回收張數").Should().Be(1);
             (await AliveAsync(_pr)).Should().BeTrue();
             run.Rows[_leg].Should().BeEquivalentTo(new { OpenPr = 10m, Outcome = NotNeeded });
+        }
+    }
+
+    /// <summary>動過請購草稿的保留；確認清單與確認鍵。</summary>
+    [Trait("Category", "Postgres")]
+    public sealed class RecycleRequisition : RecycleCases
+    {
+        /// <summary>
+        /// T-P34 第 3 步：有人動過、送出、掛了任務或刪了會動到別的記錄的單據都不刪，算進供給，整次不失敗；另一張沒人動過的照樣回收重建。
+        /// 確認鍵故意把全部產出都寫進去：自己多填的 Id 不會讓不該刪的變成可刪。
+        /// </summary>
+        [Theory]
+        [InlineData("pr-line")]
+        [InlineData("pr-line-deleted")]
+        [InlineData("pr-line-added-then-deleted")]
+        [InlineData("pr-line-added")]
+        [InlineData("pr-submitted")]
+        [InlineData("pr-ref-restrict")]
+        [InlineData("pr-ref-cascade")]
+        [InlineData("pr-ref-setNull")]
+        [InlineData("pr-converted")]
+        public Task TP34_Touched_IsKept(string touch) => TP34_Touched_IsKeptAsync(touch);   // T-P34 第 3 步
+
+        /// <summary>T-P34 第 1、2、6 步：沒確認時列出張數與單號、什麼都沒變；補貨與手開的不列；沒有可回收的直接執行。</summary>
+        [Fact]
+        public async Task TP34_Unconfirmed_ListsAndChangesNothing()   // T-P34 第 1、2、6 步
+        {
+            await SuggestedAsync();
+            var manual = await PrAsync(_screw, 1);
+            var runs = (await ListAsync(Mrp)).Count;
+            var nos = new[] { (await AllAsync(Wo)).Single()["工令號"].GetString()!, (await AllAsync(Pr)).Single(p => p["id"].GetInt64() == _pr)["請購單號"].GetString()! };
+
+            var (key, message) = await ConfirmKeyAsync();
+            key.Should().MatchRegex(@"^plan:prod-mrp:\d+(-\d+)?(\.\d+(-\d+)?)*$");
+            message.Should().Contain("2 張").And.ContainAll(nos);
+            (await ListAsync(Mrp)).Should().HaveCount(runs);
+            (await AliveAsync(_wo) && await AliveAsync(_pr)).Should().BeTrue();
+
+            var run = await MrpAsync(acknowledge: key);
+            run.Int("回收張數").Should().Be(2);
+            (await AliveAsync(_wo) || await AliveAsync(_pr)).Should().BeFalse();
+            (await AliveAsync(manual)).Should().BeTrue("手開的不屬於這個計畫");
+            (await RequisitionedAsync()).Where(l => l.Pr != manual).Select(l => (l.Item, l.Qty)).Should().BeEquivalentTo([(_leg, 10m), (_screw, 4m)], "手開的 1 個算進供給");
+
+            // 改過之後沒有可回收的：直接執行
+            await SetAsync(Wo, (await WoOfAsync(_product))!["id"].GetInt64(), ("備註", "已排程"));
+            await SetAsync(Pr, (await RequisitionedAsync()).First(l => l.Pr != manual).Pr, ("備註", "已詢價"));
+            (await MrpAsync()).Int("回收張數").Should().Be(0);
+        }
+
+        /// <summary>
+        /// T-P34 第 4 步：刪掉「為訂單」指的訂單，系統清空了工令的參照：和產出時不一樣就保留（D-115），歷程帶來由；請購單沒有被改到，照樣回收。
+        /// 整批重算沒有改到值，不算不一樣。
+        /// </summary>
+        [Fact]
+        public async Task TP34_SystemCleared_IsKept_UnchangedByRecompute_IsRecycled()   // T-P34 第 4 步
+        {
+            await SuggestedAsync();
+            (await WoOfAsync(_product))!["為訂單（參考）"].GetInt64().Should().Be(_order);
+            await DeleteRecordAsync(_order);
+            (await WoOfAsync(_product))!.Should().NotContainKey("為訂單（參考）");
+            Db(db => db.Set<RecordHistory>().Where(h => h.RecordId == _wo).OrderByDescending(h => h.Id).First().Cause).Should().Be("refCleared");
+            foreach (var enabled in new[] { false, true })
+                await OkAsync(await Admin.PutAsJsonAsync($"{Base}/apps/purchase/integrations/fromInventory", new { enabled }));
+
+            var run = await ConfirmedMrpAsync();
+            run.Int("回收張數").Should().Be(1);
+            (await AliveAsync(_wo)).Should().BeTrue("系統改過的也保留，要自己刪");
+            (await AliveAsync(_pr)).Should().BeFalse();
+            run.Rows[_leg].Should().BeEquivalentTo(new { Demand = 10m, OpenPr = 0m, Outcome = Suggested }, "保留的工令照樣要用料");
         }
 
         /// <summary>T-P61：確認鍵寫明是哪幾張，之後換了、多了、少列或格式不對都要重新確認。</summary>

@@ -145,6 +145,7 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}RecordRepository.cs", "ReplaceFieldIndexAsync"),  // 單一欄位的記錄索引重建
         new($"{Repo}RecordRepository.cs", "ClearFieldIndexAsync"),    // 單一欄位的記錄索引清除
         new($"{Repo}RecordRepository.cs", "ShiftDateTimeIndexAsync"), // 改營運時區時平移日期時間索引
+        new($"{Repo}PlanEvidence.cs", "LoseAsync"),                   // 計畫產出（PlanOutput）的回收證據標記：清記錄、刪欄位或模組時，同一筆交易內（D-115）
         new($"{Repo}RecordPurgeRepository.cs", "ClaimAsync"),         // 刪除批次（RecordDeleteBatch）比對列版本後認領，PurgeDeletedBatchRequest 交易內（v3）
         new($"{Repo}RecordPurgeRepository.cs", "DeleteRecordsAsync"), // 永久清除到期批次的記錄與相依列（任務、簽核實例、變更單、事實、歷程、索引），同上交易＋清理稽核
         new($"{Repo}RecordPurgeRepository.cs", "DeleteBatchAsync"),   // 清完刪掉批次列（RecordDeleteBatch），同上交易內

@@ -1,3 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
 namespace DynamicModules.Domain.Entities.Dynamic;
 
 /// <summary>
@@ -30,7 +34,7 @@ public class PlanSetting
 }
 
 /// <summary>
-/// 計畫產出的單據從哪一次執行來（s4p4 K-06）：執行紀錄、產出的記錄、建立當下的標題，以及回收判定的基準（明細 Id 與最大歷程 Id，
+/// 計畫產出的單據從哪一次執行來（s4p4 K-06）：執行紀錄、產出的記錄、建立當下的標題，以及回收判定的基準（<see cref="PlanBaseline"/>，
 /// 所有寫入後階段跑完、提交之前才存）。
 /// </summary>
 public class PlanOutput
@@ -44,11 +48,40 @@ public class PlanOutput
     public string Title { get; set; } = "";
     /// <summary>這張單據對應的執行紀錄明細 Id（JSON 陣列）。</summary>
     public string RunLineIdsJson { get; set; } = "[]";
-    /// <summary>基準：建立當下的明細 Id（JSON 陣列）。</summary>
+    /// <summary>回收判定的基準（<see cref="PlanBaseline"/> 的 JSON）。只有明細 Id 陣列的是舊版存的，不能用來判斷，那張單據一律保留。</summary>
     public string DetailIdsJson { get; set; } = "[]";
-    /// <summary>基準：表頭與明細當時最大的歷程 Id；<see cref="EvidenceLost"/> 表示之後的痕跡被清掉過，再也判斷不了有沒有人碰過。</summary>
+    /// <summary>只剩一個用途：<see cref="EvidenceLost"/> 表示指著它的東西被清掉過，再也判斷不了有沒有用過。舊版存的是歷程 Id，新版存 0。</summary>
     public long MaxHistoryId { get; set; }
 
-    /// <summary>刪除欄位、模組或永久清除記錄時，清掉了這張單據的歷程或指著它的記錄（s4p 設計 D-115）。</summary>
+    /// <summary>永久清除記錄、刪除欄位、區塊或模組時，清掉了指著這張單據的參照（s4p 設計 D-115）。</summary>
     public const long EvidenceLost = -1;
+}
+
+/// <summary>
+/// 產出完成那一刻的樣子（s4p 設計 D-115）：回收前用同一支查詢重取一份，<see cref="Stamp"/> 差一點就保留。
+/// 帶版本號：讀不懂的、舊版只存明細 Id 的都回 null，當成無法判斷。快照的內容改了就要換版本號，舊的才不會拿來比。
+/// </summary>
+public sealed record PlanBaseline(IReadOnlyList<long> Details, string Stamp)
+{
+    private const int Version = 2;
+
+    /// <param name="details">當時的明細 Id。</param>
+    /// <param name="trace">表頭與全部明細的快照，順序固定（<see cref="Repositories.Dynamic.IPlanRepository.ListTraceAsync"/>）。</param>
+    public static PlanBaseline Of(IEnumerable<long> details, IEnumerable<string> trace) =>
+        new(details.Order().ToList(), Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', trace)))));
+
+    public string ToJson() => JsonSerializer.Serialize(new { v = Version, details = Details, stamp = Stamp });
+
+    public static PlanBaseline? Parse(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var version) && version == Version
+                && root.TryGetProperty("stamp", out var stamp) && stamp.GetString() is { Length: > 0 } text && root.TryGetProperty("details", out var details)
+                ? new PlanBaseline(details.EnumerateArray().Select(x => x.GetInt64()).ToList(), text) : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; }
+    }
 }

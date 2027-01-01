@@ -108,8 +108,8 @@ public class PlanRunBackstopStage(IWriteJournal journal, IModuleRepository modul
 }
 
 /// <summary>
-/// 產出的回收判定基準（s4p 設計 §8.2 第 4 點、D-64）：所有寫入後階段跑完、提交之前才存，因為自動動作與任務規則會在建單後補東西；
-/// 先把還沒寫入的歷程存進資料庫（歷程 Id 存檔後才有），再讀明細 Id 與最大歷程 Id。
+/// 產出的回收判定基準（s4p 設計 §8.2 第 4 點、D-64、D-115）：所有寫入後階段跑完、提交之前才存，因為自動動作與任務規則會在建單後補東西；
+/// 先把還沒寫入的變更存進資料庫，再重讀每張產出的快照。
 /// </summary>
 public class PlanBaselineStage(PlanRunState state, IPlanRepository plans, IRecordRepository records, IModuleRepository modules, IUnitOfWork uow) : IWriteStage
 {
@@ -119,23 +119,23 @@ public class PlanBaselineStage(PlanRunState state, IPlanRepository plans, IRecor
     {
         if (state.Pending.Count == 0) return null;
         await uow.CommitAsync(ct);
-        var outputs = new List<PlanOutput>();
+        var found = new List<(PendingPlanOutput Output, List<long> Details, List<long> All)>();
         foreach (var p in state.Pending)
         {
-            // 建單途中的事件會刪掉重建明細：歷程連已刪除的列一起算，清單只留目前的
+            // 建單途中的事件會刪掉重建明細：快照連已刪除的列一起算，清單只留目前的
             var (details, all) = (new Dictionary<long, Record>(), new HashSet<long>());
             await PlanDetails.CollectAsync(p.Target, [p.RecordId], modules, records, details, all, ct);
-            var history = await plans.MaxHistoryIdsAsync([p.RecordId, .. all], ct);
-            // 建單途中蓋的修改章不是人改的：清掉，之後再出現就是有人碰過（D-115）
-            var root = await records.GetAsync(p.RecordId, ct);
-            foreach (var r in details.Values.Append(root).OfType<Record>()) (r.ModifiedUserId, r.ModifiedTime) = (null, null);
+            found.Add((p, details.Keys.ToList(), [p.RecordId, .. all]));
+        }
+        var trace = await plans.ListTraceAsync(found.SelectMany(f => f.All).ToList(), ct);
+        var outputs = new List<PlanOutput>();
+        foreach (var (p, details, all) in found)
             outputs.Add(new PlanOutput
             {
                 PlanKey = p.PlanKey, RunRecordId = p.RunRecordId, OutputModuleId = p.Target.Id, OutputRecordId = p.RecordId,
-                Title = root?.Title ?? "", RunLineIdsJson = JsonSerializer.Serialize(p.RunLineIds),
-                DetailIdsJson = JsonSerializer.Serialize(details.Keys.Order()), MaxHistoryId = history.Count == 0 ? 0 : history.Values.Max(),
+                Title = (await records.GetAsync(p.RecordId, ct))?.Title ?? "", RunLineIdsJson = JsonSerializer.Serialize(p.RunLineIds),
+                DetailIdsJson = PlanDetails.Snapshot(details, all, trace).ToJson(),
             });
-        }
         state.Pending.Clear();
         plans.AddOutputs(outputs);
         await uow.CommitAsync(ct);

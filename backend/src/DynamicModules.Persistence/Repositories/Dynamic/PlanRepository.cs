@@ -1,8 +1,12 @@
+using System.Globalization;
+using System.Text.Json;
 using Dapper;
 using DynamicModules.Application.Common;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Persistence.Dynamic.Dialects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -42,14 +46,39 @@ public class PlanRepository(DynamicDbContext db, ISqlDialect dialect, IDatabaseE
         db.Set<PlanOutput>().AsNoTracking().Where(x => x.PlanKey == planKey && db.Set<Record>().Any(r => r.Id == x.OutputRecordId && !r.DeleteFlag))
             .OrderBy(x => x.Id).ToListAsync(ct);
 
-    public async Task<List<PlanHistoryMark>> ListHistoryAfterAsync(IReadOnlyCollection<long> recordIds, long afterId, CancellationToken ct)
+    public async Task<ILookup<long, string>> ListTraceAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
     {
-        var result = new List<PlanHistoryMark>();
-        foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
-            result.AddRange(await db.Set<RecordHistory>().AsNoTracking().Where(h => ids.Contains(h.RecordId) && h.Id > afterId)
-                .Select(h => new PlanHistoryMark(h.RecordId, h.Id, h.Cause, h.ChangedTime)).ToListAsync(ct));
-        return result;
+        var lines = new List<(long Record, string Line)>();
+        void Add(long record, params object?[] parts) => lines.Add((record, JsonSerializer.Serialize(parts)));
+        foreach (var ids in recordIds.Distinct().Order().Chunk(BatchSize))
+        {
+            foreach (var r in await db.Set<Record>().AsNoTracking().Where(r => ids.Contains(r.Id)).OrderBy(r => r.Id).ToListAsync(ct))
+                Add(r.Id, "record", r.ModuleId, r.RowVersion, r.DeleteFlag, r.DeleteBatchId, r.OwnerUserId, r.Title, r.HostKey, r.ModifiedUserId, r.ModifiedTime?.Ticks, r.ValuesJson);
+            foreach (var h in await db.Set<RecordHistory>().AsNoTracking().Where(h => ids.Contains(h.RecordId)).GroupBy(h => h.RecordId)
+                         .Select(g => new { g.Key, Count = g.Count(), Max = g.Max(h => h.Id) }).ToListAsync(ct))
+                Add(h.Key, "history", h.Count, h.Max);
+            foreach (var run in await db.Set<TaskRuleRun>().AsNoTracking().Where(x => ids.Contains(x.RecordId)).OrderBy(x => x.RuleId).ThenBy(x => x.Occurrence).ToListAsync(ct))
+                Add(run.RecordId, "rule", run.RuleId, run.Occurrence);
+            var owners = new Dictionary<long, long>();
+            foreach (var t in await TasksAsync(t => t.RecordId != null && ids.Contains(t.RecordId.Value), ct)) Task(owners[t.Id] = t.RecordId!.Value, t);
+            // 子任務自己不掛記錄
+            foreach (var parents in owners.Keys.ToList().Chunk(BatchSize))
+                foreach (var t in (await TasksAsync(t => t.ParentTaskId != null && parents.Contains(t.ParentTaskId.Value), ct)).Where(t => !owners.ContainsKey(t.Id))) Task(owners[t.ParentTaskId!.Value], t);
+        }
+        return lines.ToLookup(x => x.Record, x => x.Line);
+
+        void Task(long record, TaskItem t)
+        {
+            Add(record, "task", t.Id, t.ParentTaskId, t.Title, t.Description, t.AssigneeUserId, t.DueDate?.DayNumber, t.StartDate?.DayNumber, (int)t.Status, t.RuleId, t.RuleOccurrence, t.RuleTaskCode,
+                t.DueOverridden, t.AssigneeOverridden, t.CancelledByRule, t.CancelledByParent, t.CreatedBy, t.ModifiedBy, t.ModifiedTime?.Ticks, t.CompletedTime?.Ticks);
+            foreach (var p in t.Participants.OrderBy(p => p.UserId, StringComparer.Ordinal).ThenBy(p => p.Reason)) Add(record, "participant", t.Id, p.UserId, (int)p.Reason);
+            foreach (var c in t.Comments.OrderBy(c => c.Id))
+                Add(record, "comment", t.Id, c.Id, (int)c.Kind, c.AuthorUserId, c.Body, c.SystemEvent, c.Withdrawn, string.Join(",", c.Attachments.Select(a => a.Id).Order()));
+        }
     }
+
+    private Task<List<TaskItem>> TasksAsync(System.Linq.Expressions.Expression<Func<TaskItem, bool>> where, CancellationToken ct) =>
+        db.Set<TaskItem>().AsNoTracking().Include(t => t.Participants).Include(t => t.Comments).ThenInclude(c => c.Attachments).AsSplitQuery().Where(where).OrderBy(t => t.Id).ToListAsync(ct);
 
     public async Task<HashSet<long>> ListMarkedAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
     {
@@ -60,32 +89,35 @@ public class PlanRepository(DynamicDbContext db, ISqlDialect dialect, IDatabaseE
             result.UnionWith(await db.Set<RecordAmendment>().Where(a => ids.Contains(a.RecordId)).Select(a => a.RecordId).ToListAsync(ct));
             result.UnionWith(await db.Set<EventFact>().Where(f => ids.Contains(f.SourceRecordId)).Select(f => f.SourceRecordId).ToListAsync(ct));
             result.UnionWith(await db.Set<EventFact>().Where(f => ids.Contains(f.TargetRecordId)).Select(f => f.TargetRecordId).ToListAsync(ct));
+            result.UnionWith(await db.Set<LedgerReversal>().Where(l => ids.Contains(l.OriginalRecordId)).Select(l => l.OriginalRecordId).ToListAsync(ct));
+            result.UnionWith(await db.Set<LedgerReversal>().Where(l => ids.Contains(l.ReversalRecordId)).Select(l => l.ReversalRecordId).ToListAsync(ct));
         }
         return result;
     }
 
-    public async Task<bool> AnyDeletedReferrerAsync(
-        IReadOnlyCollection<long> refFieldIds, IReadOnlyCollection<long> recordIds, IReadOnlyCollection<long> exceptIds, CancellationToken ct)
+    public async Task<List<PlanReferrerField>> ListReferrerFieldsAsync(string moduleKey, CancellationToken ct) =>
+        (await db.Set<Field>().AsNoTracking().Where(f => f.Type == FieldType.Reference).ToListAsync(ct))
+        .Where(f => f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } t && t.Key == moduleKey)
+        .Select(f => new PlanReferrerField(f.Id, f.ModuleId, f.Key, f.Status == FieldStatus.Active)).ToList();
+
+    public async Task<bool> AnyReferrerAsync(
+        IReadOnlyCollection<PlanReferrerField> fields, IReadOnlyCollection<long> recordIds, IReadOnlyCollection<long> exceptIds, CancellationToken ct)
     {
-        var (fields, own) = (refFieldIds.ToList(), exceptIds.ToHashSet());
+        var (indexed, own) = (fields.Where(f => f.Indexed).Select(f => f.FieldId).ToList(), exceptIds.ToHashSet());
         foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
         {
-            var keys = ids.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
-            var found = await db.Set<RecordIndex>().AsNoTracking().Where(i => fields.Contains(i.FieldId) && i.RefKey != null && keys.Contains(i.RefKey)
-                && db.Set<Record>().Any(r => r.Id == i.RecordId && r.DeleteFlag)).Select(i => i.RecordId).ToListAsync(ct);
+            var keys = ids.Select(id => id.ToString(CultureInfo.InvariantCulture)).ToList();
+            var found = await db.Set<RecordIndex>().AsNoTracking().Where(i => indexed.Contains(i.FieldId) && i.RefKey != null && keys.Contains(i.RefKey)).Select(i => i.RecordId).ToListAsync(ct);
+            foreach (var f in fields.Where(f => !f.Indexed))
+            {
+                var p = new DynamicParameters();
+                p.Add("m", f.ModuleId);
+                p.Add("k", f.Key);
+                found.AddRange(await QueryAsync<long>($"SELECT r.\"Id\" FROM \"Dynamic_Record\" r WHERE r.\"ModuleId\" = @m AND {In(dialect.JsonKeyText(Values, "@k"), "r", keys, p)}", p, ct));
+            }
             if (found.Any(id => !own.Contains(id))) return true;
         }
         return false;
-    }
-
-    public async Task<Dictionary<long, long>> MaxHistoryIdsAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
-    {
-        var result = new Dictionary<long, long>();
-        foreach (var ids in recordIds.Distinct().Chunk(BatchSize))
-            foreach (var row in await db.Set<RecordHistory>().AsNoTracking().Where(h => ids.Contains(h.RecordId))
-                         .GroupBy(h => h.RecordId).Select(g => new { g.Key, Max = g.Max(h => h.Id) }).ToListAsync(ct))
-                result[row.Key] = row.Max;
-        return result;
     }
 
     private const string Values = "r.\"ValuesJson\"";
