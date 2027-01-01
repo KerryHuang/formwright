@@ -9,7 +9,7 @@ import MailOutboxSection from 'src/presentation/ops/MailOutboxSection.vue';
 import { mailTestError } from 'src/domain/ops/ops-format';
 import type { MailSettings, MailSettingsInput, SmtpSecurity } from 'src/domain/ops/ops-types';
 import { joinList } from 'src/i18n/translate';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 // 寄信設定（使用者裁決 2026-11-19）：帳號信與告警信共用的 SMTP 連線，全系統一份。
 // 密碼：顯示「已設定」；留空＝不送 password 鍵（保留舊密碼）；按「清除密碼」才送 ""。Demo 站整頁唯讀。
@@ -18,7 +18,7 @@ const $q = useQuasar();
 const notifyError = useNotifyError();
 const settings = useMailSettings();
 const m = computed(() => settings.data.value);
-const forbidden = computed(() => isForbidden(settings.error.value));
+const forbidden = settings.forbidden;
 const readonly = computed(() => !m.value?.editable);
 
 const SECURITIES: SmtpSecurity[] = ['startTls', 'sslOnConnect', 'none'];

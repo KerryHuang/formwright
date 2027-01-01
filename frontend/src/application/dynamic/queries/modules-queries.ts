@@ -3,9 +3,10 @@ import { computed, type Ref } from 'vue';
 import type { DeleteTargetRef, FieldType } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { withForbidden } from './denied-queries';
 
 export function useModules() {
-  return useQuery({ queryKey: ['modules'], queryFn: dynamicApi.getModules });
+  return withForbidden(['modules'], (o) => useQuery({ ...o, queryFn: dynamicApi.getModules }));
 }
 
 export function useMenu() {

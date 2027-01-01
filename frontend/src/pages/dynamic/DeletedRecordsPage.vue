@@ -12,7 +12,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { formatTime } from 'src/domain/ops/ops-format';
 import DynamicDetail from 'src/presentation/dynamic/components/DynamicDetail.vue';
 import DetailTables from 'src/presentation/dynamic/details/DetailTables.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 /** 已刪除的記錄（階段 5 設計 §8.2）：列出、唯讀預覽、逐筆還原。能不能還原由後端判斷，這裡只顯示原因。 */
 const SIZE = 20;
@@ -25,7 +25,7 @@ const schema = computed(() => schemaQuery.data.value);
 const list = useDeletedBatches(moduleKey, page, SIZE);
 const rows = computed(() => list.data.value?.items ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil((list.data.value?.totalCount ?? 0) / SIZE)));
-const forbidden = computed(() => isForbidden(list.error.value) || isForbidden(schemaQuery.error.value));
+const forbidden = computed(() => list.forbidden.value || schemaQuery.forbidden.value);
 // 最後一頁的最後一筆還原後，那一頁就不存在了
 watch(pageCount, (n) => { if (page.value > n) page.value = n; });
 

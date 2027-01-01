@@ -22,7 +22,7 @@ import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useIdentityStore } from 'src/stores/use-identity-store';
@@ -33,7 +33,7 @@ const codes = useDesignerCodesStore();
 const $q = useQuasar();
 const router = useRouter();
 const modules = useModules();
-const forbidden = computed(() => isForbidden(modules.error.value));
+const forbidden = modules.forbidden;
 
 const columns = computed(() => ([
   { name: 'key', label: t('designer.key'), align: 'left', field: 'key', classes: 'code' },

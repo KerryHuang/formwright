@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 /** 一個模組的已刪除記錄；換模組時不沿用前一個模組的列。 */
 export function useDeletedBatches(moduleKey: Ref<string>, page: Ref<number>, size: number) {
-  return useQuery({
-    queryKey: ['deleted-batches', moduleKey, page],
+  return withForbidden(['deleted-batches', moduleKey, page], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.deletedBatches(moduleKey.value, page.value, size),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === moduleKey.value ? prev : undefined),
-  });
+  }), 2);
 }
 
 /** 預覽每次打開都重抓：可能已被別人還原，不拿舊內容當現況。 */

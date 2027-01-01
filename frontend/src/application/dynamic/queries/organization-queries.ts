@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { DepartmentInput } from 'src/domain/dynamic/organization';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 export function useDepartments() {
   return useQuery({ queryKey: ['departments'], queryFn: dynamicApi.getDepartments });
@@ -8,7 +9,7 @@ export function useDepartments() {
 
 /** 組織頁的人員清單；只有系統管理員與「組織管理」持有者讀得到，其他人 403（頁面拿它判斷能不能用）。 */
 export function useOrganizationPeople() {
-  return useQuery({ queryKey: ['organization-people'], queryFn: dynamicApi.getOrganizationPeople });
+  return withForbidden(['organization-people'], (o) => useQuery({ ...o, queryFn: dynamicApi.getOrganizationPeople }));
 }
 
 /** Departments carry member ids and people carry departmentId, so all three change together. */

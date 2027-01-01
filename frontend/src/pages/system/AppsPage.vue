@@ -17,7 +17,6 @@ import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type MasterNotApplied, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
-import { isForbidden } from 'src/services/api/http';
 import { useSessionNotify } from 'src/stores/session-notices';
 import { joinList } from 'src/i18n/translate';
 
@@ -31,7 +30,7 @@ const importPackage = useImportAppPackage();
 const preview = usePreviewOpenApp();
 const openApp = useOpenApp();
 
-const forbidden = computed(() => isForbidden(packages.error.value) || isForbidden(apps.error.value));
+const forbidden = computed(() => packages.forbidden.value || apps.forbidden.value);
 // 分區只讀 API 的 kind（範本列沒有更新鈕是 upgrade = null 的結果，不另判斷）
 const sections = computed(() => {
   const list = packages.data.value ?? [];

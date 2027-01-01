@@ -10,7 +10,7 @@ import { joinList } from 'src/i18n/translate';
 import { useServerDraft } from './use-server-draft';
 import type { SmtpChannel } from 'src/domain/ops/ops-types';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 // 告警通道分頁（維運設計 §17.3 第 4 項；使用者裁決 2026-11-19 帳號信與告警信共用 SMTP 連線）：
 // 只有通道自己的欄位（啟用、收件信箱、信件語系）＋寄測試信＋最近狀態；連線在「寄信設定」頁。Demo 站整頁唯讀。
@@ -23,7 +23,7 @@ const channel = useSmtpChannel();
 const c = computed(() => channel.data.value);
 const readonly = computed(() => !c.value?.editable);
 
-const forbidden = computed(() => isForbidden(channel.error.value));
+const forbidden = channel.forbidden;
 
 type ChannelSettings = { enabled: boolean; toAddresses: string[]; mailLocale: string | null };
 const settingsOf = (v: SmtpChannel): ChannelSettings => ({ enabled: v.enabled, toAddresses: [...v.toAddresses], mailLocale: v.mailLocale.isFactory ? null : v.mailLocale.value });

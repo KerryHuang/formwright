@@ -1,6 +1,7 @@
 import { useQuery, type QueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 /** A 4xx (no permission, not found) will not change by asking again; only retry network and server errors. */
 export const retryUnlessClientError = (count: number, error: unknown) => {
@@ -9,13 +10,13 @@ export const retryUnlessClientError = (count: number, error: unknown) => {
 };
 
 export function useModuleSchema(key: Ref<string>, enabled?: Ref<boolean>) {
-  return useQuery({
-    queryKey: ['schema', key],
+  return withForbidden(['schema', key], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getModuleSchema(key.value),
     ...(enabled && { enabled }),
     staleTime: 10 * 60 * 1000,
     retry: retryUnlessClientError,
-  });
+  }));
 }
 
 /** The schema as an approver holding only the temporary read right sees it; asked for only after the plain schema was refused. */

@@ -171,7 +171,7 @@ const pageData = computed(() => recordsQuery.data.value ?? lastGood.value);
 
 const notFound = computed(() => (schemaQuery.error.value as ApiError | null)?.status === 404);
 const recordsError = computed(() => (isBoard.value ? boardQuery.error.value : recordsQuery.error.value) as ApiError | null);
-const forbidden = computed(() => isForbidden(schemaQuery.error.value) || isForbidden(recordsError.value));
+const forbidden = computed(() => schemaQuery.forbidden.value || (isBoard.value ? boardQuery : recordsQuery).forbidden.value);
 const failed = computed(() => !notFound.value && !forbidden.value
   && (!!schemaQuery.error.value || (!!recordsError.value && recordsError.value.status !== 400)));
 

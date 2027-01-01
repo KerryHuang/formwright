@@ -7,7 +7,7 @@ import { useAvailabilityReport } from 'src/application/dynamic/queries/availabil
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { availabilityQuery, type AvailabilityRow } from 'src/domain/dynamic/availability';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 /** 可用量報表（s2g4 C-06，D-48）：佔用帳模組依全部維度列出現量、不計入、已佔用、可用；數字全由伺服器算。 */
 const route = useRoute();
@@ -23,7 +23,7 @@ const totals = computed(() => report.data.value?.totals ?? null);
 const optionsOf = (f: { options: { value: string; title?: string | null }[] }) =>
   f.options.map((o) => ({ label: o.title ?? t('ledger.availabilityNoAccess'), value: o.value }));
 function pick(key: string, value: string | null) { picked.value = { ...picked.value, [key]: value }; }
-const forbidden = computed(() => isForbidden(report.error.value));
+const forbidden = report.forbidden;
 
 const withUnit = (n: number, unit?: string | null) => `${n.toLocaleString(locale.value)}${unit ? ` ${unit}` : ''}`;
 const num = (n: number, row: AvailabilityRow) => withUnit(n, row.unit);

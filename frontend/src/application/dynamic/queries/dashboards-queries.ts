@@ -4,6 +4,7 @@ import type { DashboardCard, DashboardDetail, DashboardLayout } from 'src/domain
 import type { I18nText } from 'src/domain/dynamic/types';
 import type { ReportDateRange } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 export function useDashboards() {
   return useQuery({ queryKey: ['dashboards'], queryFn: dynamicApi.getDashboards, retry: false });
@@ -99,7 +100,7 @@ export function useDeleteDashboard() {
 // ---- 系統管理：指派版 ----
 
 export function useAdminDashboards() {
-  return useQuery({ queryKey: ['admin-dashboards'], queryFn: dynamicApi.adminGetDashboards, retry: false });
+  return withForbidden(['admin-dashboards'], (o) => useQuery({ ...o, queryFn: dynamicApi.adminGetDashboards, retry: false }));
 }
 
 export function useAdminDashboard(id: MaybeRef<number | null>) {

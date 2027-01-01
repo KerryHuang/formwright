@@ -5,6 +5,7 @@ import { serializeFilter } from 'src/domain/dynamic/condition';
 import type { ConditionNode, DynamicRecord, ViewSort } from 'src/domain/dynamic/types';
 import { dynamicApi, type DetailsPayload, type RecordValues } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { withForbidden } from './denied-queries';
 
 export interface RecordsState {
   page: number;
@@ -19,8 +20,8 @@ export interface RecordsState {
 
 /** The whole state object is part of the queryKey; `enabled` lets the page wait for the default view. */
 export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enabled?: Ref<boolean>) {
-  return useQuery({
-    queryKey: ['records', key, state],
+  return withForbidden(['records', key, state], (o) => useQuery({
+    ...o,
     queryFn: () => {
       const s = state.value;
       return dynamicApi.getPagedRecords(key.value, {
@@ -30,17 +31,17 @@ export function usePagedRecords(key: Ref<string>, state: Ref<RecordsState>, enab
     // keep the previous rows while loading or after a 400, but never across modules
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === key.value ? prev : undefined),
     enabled,
-  });
+  }), 2);
 }
 
 /** `draft`：拿來當表單的底，重抓會換掉還沒存的內容（見 recheckRecord）。 */
 export function useRecord(id: Ref<number>, draft = false) {
-  return useQuery({
-    queryKey: ['record', id],
+  return withForbidden(['record', id], (o) => useQuery({
+    ...o,
     queryFn: () => dynamicApi.getRecord(id.value),
     enabled: computed(() => Number.isFinite(id.value)),
-    meta: { draft },
-  });
+    meta: { ...o.meta, draft },
+  }));
 }
 
 /**

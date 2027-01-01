@@ -11,7 +11,7 @@ import OpsChannelTab from 'src/presentation/ops/OpsChannelTab.vue';
 import OpsHealthTab from 'src/presentation/ops/OpsHealthTab.vue';
 import OpsIncidentsTab from 'src/presentation/ops/OpsIncidentsTab.vue';
 import OpsOverviewTab from 'src/presentation/ops/OpsOverviewTab.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 // 維運監控頁（維運設計 §17.3）：六個分頁，URL query `tab` 記住；通知連結帶 `tab=incidents&incident=<id>` 直接開事件詳細
 const TABS = ['overview', 'incidents', 'health', 'backup', 'channel', 'center'] as const;
@@ -43,15 +43,8 @@ let overviewFetchSeq = 0;
 let subDownSeq = 0;
 const subDown = ref(false);
 const qc = useQueryClient();
-// 沒有權限要維持到總覽成功一次：之後的 503、斷線只代表還沒再確認過，不能把分頁與快取裡的內容放回來。
-// 記在查詢快取，離開再回來也算數
-const DENIED = ['ops-denied'];
-const forbidden = ref(!!qc.getQueryData(DENIED));
-watch([overview.error, overview.status], ([e, status]) => {
-  if (!isForbidden(e) && status !== 'success') return;
-  forbidden.value = isForbidden(e);
-  qc.setQueryData(DENIED, forbidden.value);
-}, { immediate: true });
+// 沒有權限要維持到總覽成功一次：之後的 503、斷線只代表還沒再確認過，不能把分頁與快取裡的內容放回來
+const forbidden = overview.forbidden;
 const markDown = () => {
   subDown.value = true;
   subDownSeq = seq;

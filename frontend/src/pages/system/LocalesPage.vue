@@ -13,7 +13,7 @@ import LocaleCard from 'src/presentation/locale/LocaleCard.vue';
 import LocalePackImportDialog from 'src/presentation/locale/LocalePackImportDialog.vue';
 import LocaleTemplateExportDialog from 'src/presentation/locale/LocaleTemplateExportDialog.vue';
 import { leftoverMessages, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 // 語系頁（語系包設計 §6、§11；i4d1、i4d2）：每個語系一張卡片（完整度、覆寫檢視、匯出樣板、以此語系預覽、「⋯」放回到上一版、移除覆寫、移除語系）。
 // 權限與規則都在後端，這裡只做呈現。
@@ -25,7 +25,7 @@ const rollback = useRollbackLocalePack();
 const clear = useClearLocaleOverrides();
 const remove = useRemoveLocale();
 
-const forbidden = computed(() => isForbidden(admin.error.value));
+const forbidden = admin.forbidden;
 // 首次清單失敗（非 403）顯示後端訊息並可重試；已有資料時背景重抓失敗不蓋掉清單
 const loadError = computed(() => {
   const e = admin.error.value as unknown as ApiError | null;

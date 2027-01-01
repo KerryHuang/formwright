@@ -10,7 +10,6 @@ import type { ApprovalBox, ApprovalInboxFilter, ApprovalInboxItem, ApprovalInsta
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { appNameHints } from 'src/domain/dynamic/menu-nav';
 import { formatLocalMinute } from 'src/presentation/format-minute';
-import { isForbidden } from 'src/services/api/http';
 import ApprovalInboxFilters from 'src/presentation/approvals/ApprovalInboxFilters.vue';
 import DelegateBanner from 'src/presentation/approvals/DelegateBanner.vue';
 import DelegateSettingsDialog from 'src/presentation/approvals/DelegateSettingsDialog.vue';
@@ -53,11 +52,12 @@ const page = ref(1);
 const delegateOpen = ref(false);
 
 const query = useApprovalInbox(tab, filter, page);
-const items = computed(() => query.data.value?.items ?? []);
+// 被拒絕後先前載入的清單也不能再看
+const items = computed(() => (query.forbidden.value ? [] : query.data.value?.items ?? []));
 const pageCount = computed(() => Math.max(1, Math.ceil((query.data.value?.totalCount ?? 0) / SIZE)));
 watch(pageCount, (n) => { if (page.value > n) page.value = n; });
 // On the all tab a module the user cannot approve answers 403: nothing to show there, not a failure.
-const loadFailed = computed(() => !!query.error.value && !query.data.value && !(tab.value === 'all' && isForbidden(query.error.value)));
+const loadFailed = computed(() => (query.forbidden.value ? tab.value !== 'all' : !!query.error.value && !query.data.value));
 
 const menu = useMenu();
 // 同名模組在下拉選項後面接積木包名稱，才分得出來

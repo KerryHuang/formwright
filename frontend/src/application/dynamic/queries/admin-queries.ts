@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { AdminUserCreate, AdminUserUpdate, SystemPrivileges } from 'src/domain/dynamic/types';
 import { toValue, type MaybeRef } from 'vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 export function useAdminUsers() {
-  return useQuery({ queryKey: ['admin-users'], queryFn: dynamicApi.getAdminUsers });
+  return withForbidden(['admin-users'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAdminUsers }));
 }
 
 /** useUsers is staleTime Infinity, so ['users'] must be invalidated or new accounts never show; ['me'] covers an admin editing their own flag; group lists carry member ids, so they change with a user's groups. */
@@ -32,7 +33,7 @@ export const useSetUserSystemPrivileges = () =>
 export const useSetUserActive = () => useAdminMutation((v: { id: string; active: boolean }) => dynamicApi.setUserActive(v.id, v.active));
 
 export function useAdminGroups() {
-  return useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups });
+  return withForbidden(['admin-groups'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAdminGroups }));
 }
 
 /** Always refetched: the impact must be what the server sees now, not a cached count. */

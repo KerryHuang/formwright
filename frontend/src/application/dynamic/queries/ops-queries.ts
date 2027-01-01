@@ -4,6 +4,7 @@ import type {
   AuditFilter, BackupOverview, HealthCheckUpdate, IncidentFilter, MailSettingsInput, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 
 // 維運監控、稽核、寄信設定（維運設計 §17.3、§17.5）。監控資料會變，所以不設長 staleTime；
@@ -11,10 +12,10 @@ import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
 const OPS_KEYS = ['ops-overview', 'ops-health-checks', 'ops-incidents', 'ops-incident'];
 
 export const useOpsOverview = () =>
-  useQuery({ queryKey: ['ops-overview'], queryFn: dynamicApi.getOpsOverview, refetchInterval: 60_000 });
+  withForbidden(['ops-overview'], (o) => useQuery({ ...o, queryFn: dynamicApi.getOpsOverview, refetchInterval: 60_000 }));
 
 export const useHealthChecks = (enabled: MaybeRefOrGetter<boolean> = true) =>
-  useQuery({ queryKey: ['ops-health-checks'], queryFn: dynamicApi.getHealthChecks, enabled: computed(() => toValue(enabled)) });
+  withForbidden(['ops-health-checks'], (o) => useQuery({ ...o, queryFn: dynamicApi.getHealthChecks, enabled: computed(() => toValue(enabled)) }));
 
 /** 趨勢：最近 N 小時；筆數上限用伺服器的預設（前端不留上限常數）。 */
 export function useHealthResults(code: MaybeRefOrGetter<string>, hours: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean>) {
@@ -72,11 +73,11 @@ export const useAcknowledgeIncident = () =>
 export const useResolveIncident = () =>
   useOpsMutation((v: { id: number; expectedStatus: string; note?: string }) => dynamicApi.resolveIncident(v.id, v.expectedStatus, v.note));
 
-export const useSmtpChannel = () => useQuery({ queryKey: ['ops-channel'], queryFn: dynamicApi.getSmtpChannel });
+export const useSmtpChannel = () => withForbidden(['ops-channel'], (o) => useQuery({ ...o, queryFn: dynamicApi.getSmtpChannel }));
 export const useSaveSmtpChannel = () => useSettingsMutation((b: SmtpChannelInput) => dynamicApi.saveSmtpChannel(b), ['ops-channel', 'ops-overview']);
 export const useTestSmtpChannel = () => useOpsMutation(() => dynamicApi.testSmtpChannel(), ['ops-channel', 'ops-overview']);
 
-export const useMailSettings = () => useQuery({ queryKey: ['mail-settings'], queryFn: dynamicApi.getMailSettings });
+export const useMailSettings = () => withForbidden(['mail-settings'], (o) => useQuery({ ...o, queryFn: dynamicApi.getMailSettings }));
 /**
  * 密碼不進 mutation variables：variables 與結果留在共用的 mutation cache（成功、失敗都留，頁面還在就不回收），明文會一直留著。
  * 呼叫端用 send 把當次要送的密碼鍵綁在這次提交（見 useSecretMutation）。
@@ -87,12 +88,12 @@ export const useSaveMailSettings = () =>
 export const useTestMailSettings = () => useOpsMutation(() => dynamicApi.testMailSettings(), []);
 
 export function useAudit(filter: MaybeRefOrGetter<AuditFilter>) {
-  return useInfiniteQuery({
-    queryKey: computed(() => ['ops-audit', toValue(filter)]),
+  return withForbidden(computed(() => ['ops-audit', toValue(filter)]), (o) => useInfiniteQuery({
+    ...o,
     queryFn: ({ pageParam }) => dynamicApi.getAudit(toValue(filter), pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor,
-  });
+  }), 1);
 }
 
 export const useAuditEntry = (id: MaybeRefOrGetter<number | null>) =>

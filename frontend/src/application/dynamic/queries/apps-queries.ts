@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query';
 import { computed, type Ref } from 'vue';
 import { dynamicApi, type GroupMapTarget, type OpenAppBody, type UpgradeApplyBody, type UpgradeBody } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 /** Opening/closing changes module statuses, so menu, module list and every cached schema (readOnly) go stale. */
 const invalidateAll = (qc: QueryClient) => Promise.all(
   ['apps', 'app-packages', 'menu', 'modules', 'schema'].map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
 export function useAppPackages() {
-  return useQuery({ queryKey: ['app-packages'], queryFn: dynamicApi.getAppPackages });
+  return withForbidden(['app-packages'], (o) => useQuery({ ...o, queryFn: dynamicApi.getAppPackages }));
 }
 
 /** Upgrade preview; a 409 means up to date / no candidate / downgrade. */
@@ -30,12 +31,12 @@ export function useApplyAppUpgrade(key: string) {
 }
 
 export function useApps() {
-  return useQuery({ queryKey: ['apps'], queryFn: dynamicApi.getApps });
+  return withForbidden(['apps'], (o) => useQuery({ ...o, queryFn: dynamicApi.getApps }));
 }
 
 /** One app for its detail page; a 404 is final. Key sits under 'apps' so opening/closing refreshes it too. */
 export function useApp(key: Ref<string>) {
-  return useQuery({ queryKey: computed(() => ['apps', key.value]), queryFn: () => dynamicApi.getApp(key.value), retry: false });
+  return withForbidden(computed(() => ['apps', key.value]), (o) => useQuery({ ...o, queryFn: () => dynamicApi.getApp(key.value), retry: false }));
 }
 
 /** 啟停或重試整合：會停用或恢復事件、欄位，所以同開關積木包一樣全部重抓。 */

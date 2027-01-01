@@ -11,7 +11,7 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { auditActionLabel, businessDayEndUtc, businessDayStartUtc, formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { AuditFilter, AuditSummary } from 'src/domain/ops/ops-types';
 import AuditDetailPanel from 'src/presentation/ops/AuditDetailPanel.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 // 稽核頁（維運設計 §17.3）：篩選列＋清單（Id 遞減 keyset，捲到底自動載入下一頁）；點開是詳細。
 // 桌機詳細與清單並排，其他寬度用對話框（手機全螢幕）。`?id=` 直接開詳細（通知與事件樣本的連結），`?targetKind=&targetId=` 帶入目標篩選，`?channel=` 帶入來源管道（管理員 AI 連線頁連來看 MCP 呼叫）。
@@ -59,7 +59,7 @@ const filter = computed<AuditFilter>(() => {
 const query = useAudit(filter);
 const rows = computed(() => query.data.value?.pages.flatMap((p) => p.items) ?? []);
 const err = computed(() => query.error.value as ApiError | null);
-const forbidden = computed(() => isForbidden(err.value));
+const forbidden = query.forbidden;
 const filterErrors = computed(() => Object.values(err.value?.errors ?? {}).flat());
 const targetFiltered = computed(() => !!route.query.targetKind || !!route.query.targetId);
 function clearTarget() { void router.replace({ query: { ...route.query, targetKind: undefined, targetId: undefined } }); }

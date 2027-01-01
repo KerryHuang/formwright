@@ -6,7 +6,7 @@ import { useDemoDataStatus, useGenerateDemoData } from 'src/application/dynamic/
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -15,7 +15,7 @@ const generate = useGenerateDemoData();
 const me = useMe();
 
 const data = computed(() => status.data.value);
-const forbidden = computed(() => isForbidden(status.error.value));
+const forbidden = status.forbidden;
 // 產生要重播設計器的新增與修改指令，並寫入權限（要「權限設定」），缺任一項都會 403
 const canGenerate = computed(() => !!me.data.value?.designer.add && !!me.data.value?.designer.edit && !!me.data.value?.permissionAdmin);
 const running = computed(() => data.value?.state === 'running');

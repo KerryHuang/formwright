@@ -18,7 +18,7 @@ import type { AdminUser, SystemPrivileges } from 'src/domain/dynamic/types';
 import { leftoverMessages, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import SystemPrivilegesEditor from 'src/presentation/dynamic/permissions/SystemPrivilegesEditor.vue';
 import DepartmentSelect from 'src/presentation/organization/DepartmentSelect.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { joinList } from 'src/i18n/translate';
 
@@ -36,7 +36,7 @@ const deptPath = (id: number | null | undefined) => departmentPath(departments.d
 const filterDepartment = ref<number | null>(null);
 const rows = computed(() =>
   (users.data.value ?? []).filter((u) => filterDepartment.value === null || u.departmentId === filterDepartment.value));
-const forbidden = computed(() => isForbidden(users.error.value));
+const forbidden = users.forbidden;
 
 const groupOptions = computed(() => (groups.data.value ?? []).map((g) => ({ value: g.id, label: resolveI18n(g.name, locale.value) })));
 const groupNames = (ids: number[]) =>

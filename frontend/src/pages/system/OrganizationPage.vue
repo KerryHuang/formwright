@@ -6,7 +6,6 @@ import { useDepartments, useOrganizationPeople } from 'src/application/dynamic/q
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import DepartmentDetail from 'src/presentation/organization/DepartmentDetail.vue';
 import DepartmentTree from 'src/presentation/organization/DepartmentTree.vue';
-import { isForbidden } from 'src/services/api/http';
 
 /** 系統管理 → 組織：桌機左樹右詳情；窄螢幕只有縮排清單，點部門開全螢幕詳情（設計 §11.5）。 */
 const { t } = useI18n();
@@ -14,7 +13,7 @@ const $q = useQuasar();
 const departments = useDepartments();
 const users = useOrganizationPeople();
 // 部門清單所有登入者都能讀，人員清單只有系統管理員與「組織管理」持有者能讀：用它判斷這頁能不能用
-const forbidden = computed(() => isForbidden(users.error.value));
+const forbidden = users.forbidden;
 const wide = computed(() => $q.screen.gt.sm);
 
 /** null: nothing open; id: editing that department; { parentId }: a new department under parentId (null = root). */

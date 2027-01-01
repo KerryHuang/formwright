@@ -13,14 +13,14 @@ import {
 import type { AdminGroup, BlockingOption, SystemPrivileges } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import SystemPrivilegesEditor from 'src/presentation/dynamic/permissions/SystemPrivilegesEditor.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 
 const { t, locale } = useI18n();
 const $q = useQuasar();
 const groups = useAdminGroups();
 const users = useAdminUsers();
-const forbidden = computed(() => isForbidden(groups.error.value));
+const forbidden = groups.forbidden;
 const nameOf = (g: AdminGroup) => resolveI18n(g.nameI18n, locale.value);
 const sysTags = (g: AdminGroup) => systemPrivilegeTags(g.systemPrivileges).map((k) => t(`systemPrivileges.${k}`));
 const errorText = (e: unknown, fallback = t('groups.saveFailed')) => joinList(leftoverMessages(e as ApiError, [])) || fallback;

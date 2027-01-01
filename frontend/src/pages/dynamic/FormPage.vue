@@ -83,7 +83,7 @@ const prefillReferences = computed<Record<string, ReferenceInfo> | undefined>(()
   const key = String(target.id);
   // 重抓失敗時快取仍留著舊資料：刪掉或沒權限了就不能再顯示舊標題
   const failed = status(targetQuery.error.value);
-  if (targetQuery.data.value && failed !== 403 && failed !== 404) return { [target.key]: { key, title: targetQuery.data.value.title, state: 'ok' } };
+  if (targetQuery.data.value && !targetQuery.forbidden.value && failed !== 404) return { [target.key]: { key, title: targetQuery.data.value.title, state: 'ok' } };
   if (targetQuery.error.value) return { [target.key]: { key, state: failed === 404 ? 'missing' : 'restricted' } };
   return undefined;
 });

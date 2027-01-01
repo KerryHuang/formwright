@@ -15,7 +15,7 @@ import { useAppActions } from 'src/presentation/dynamic/apps/use-app-actions';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import { useAppExport } from 'src/presentation/dynamic/upgrade/use-app-export';
 import type { AppInfo } from 'src/services/api/dynamic-api';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 
 /** 積木包詳細頁（階段 5 設計 §9）：摘要與開關、成員模組、相依、整合、匯出、群組對應。各區的動作照各自的權限，後端另外擋。 */
 const { t, locale } = useI18n();
@@ -29,7 +29,7 @@ const packages = useAppPackages();
 const { canWrite, canDeleteApp, canUpgrade, reopen } = useAppActions();
 const app = computed(() => query.data.value);
 const error = computed(() => (query.error.value as ApiError | null));
-const forbidden = computed(() => isForbidden(error.value));
+const forbidden = query.forbidden;
 const name = (n: Parameters<typeof resolveI18n>[0]) => resolveI18n(n, locale.value);
 
 const appByKey = computed(() => new Map((apps.data.value ?? []).map((a) => [a.key, a])));

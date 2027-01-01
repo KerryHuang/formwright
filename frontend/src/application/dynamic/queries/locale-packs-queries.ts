@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import type { Ref } from 'vue';
 import type { PolicyValue } from 'src/domain/dynamic/policy-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { withForbidden } from './denied-queries';
 
 /** 語系清單（系統管理員；讀資料庫，不讀快照）。 */
 export function useInstalledLocaleAdmin() {
-  return useQuery({ queryKey: ['locale-admin'], queryFn: dynamicApi.getLocaleAdmin });
+  return withForbidden(['locale-admin'], (o) => useQuery({ ...o, queryFn: dynamicApi.getLocaleAdmin }));
 }
 
 /** 匯出設計資料時可選的應用程式與模組（勾了設計資料範圍才取）。 */

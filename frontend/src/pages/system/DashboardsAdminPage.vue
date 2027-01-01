@@ -18,7 +18,7 @@ import AddCardDialog from 'src/presentation/dashboards/AddCardDialog.vue';
 import AdminCardPreview from 'src/presentation/dashboards/AdminCardPreview.vue';
 import DashboardGrid from 'src/presentation/dashboards/DashboardGrid.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
-import { isForbidden, type ApiError } from 'src/services/api/http';
+import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
@@ -32,7 +32,7 @@ const narrow = computed(() => $q.screen.lt.sm);
 const list = useAdminDashboards();
 const groups = useAdminGroups();
 const reports = useReports();
-const forbidden = computed(() => isForbidden(list.error.value));
+const forbidden = list.forbidden;
 const items = computed(() => list.data.value ?? []);
 
 const selectedId = ref<number | null>(null);

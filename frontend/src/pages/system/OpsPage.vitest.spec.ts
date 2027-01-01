@@ -364,6 +364,24 @@ describe('OpsPage', () => {
       again.unmount();
     });
 
+    it('被拒後停在這一頁超過快取保留時間、輪詢一直失敗，離開又回來：還是無權限', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+      try {
+        const opts: Opts = {};
+        const { w, router } = await mountPage('/system/ops?tab=incidents&incident=7', opts);
+        await overviewGets(opts, new HttpFail(403));
+        opts.overviewFails = DOWN;
+        await vi.advanceTimersByTimeAsync(6 * 60_000);
+        expectForbidden();
+        const first = qc;
+        w.unmount();
+        const again = mountHost(router, first);
+        await flushPromises();
+        expectForbidden();
+        again.unmount();
+      } finally { vi.useRealTimers(); }
+    });
+
     it('備份進行中每 5 秒讀一次；中斷期間停下來，恢復後再開始', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
       try {
