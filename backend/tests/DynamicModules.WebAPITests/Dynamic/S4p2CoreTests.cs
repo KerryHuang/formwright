@@ -424,6 +424,46 @@ public class S4p2CoreTests : PartnerEventTestKit
         Status(await RecordAsync(back), await KeyOf(S.Plan, "status")).Should().Be(await OptionAsync(S.Plan, "status", "停用"));
     }
 
+    /// <summary>vg1 U4 修正輪：循環照真實結構擋，看不到的節點只說「其他記錄」，不帶標題也不帶 id。</summary>
+    [Theory]
+    [InlineData("all", "乙 → 甲 → 乙")]
+    [InlineData("own", "乙 → 其他記錄 → 乙")]
+    [InlineData("none", "其他記錄 → 其他記錄 → 其他記錄")]
+    public async Task U4R2_Cycle_names_only_visible_nodes(string access, string expected)
+    {
+        await OpenPackageAsync(S.Package(workflow: S.AutoWorkflow));
+        var a = await PartAsync("甲");
+        var b = await PartAsync("乙");
+        await AutoActivateAsync(await PlanAsync(a, "A1", "2026-01-01", parts: [(b, 1, null)]));
+        var back = await PlanAsync(b, "B1", "2026-01-01", parts: [(a, 1, null)]);
+        await Body(await SetStatusAsync(S.Plan, back, "停用"), HttpStatusCode.OK);
+        VisibilityTestKit.Db(App, db =>
+        {
+            var sales = db.Set<PermissionGroup>().Single(g => g.Key == "sales").Id;
+            foreach (var key in access == "none" ? new[] { S.Plan, S.PlanPart } : [S.Plan, S.PlanPart, S.Part])
+                db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+                {
+                    GroupId = sales, ProgramCode = db.Set<Module>().Single(m => m.Key == key).ProgramCode, CanRead = true, CanEdit = true, CanAmt = true
+                });
+        });
+        if (access == "own")
+        {
+            VisibilityTestKit.OwnOnly(App, S.Part, "sales");
+            VisibilityTestKit.OwnedBy(App, "sales01", b);
+        }
+
+        var current = await RecordAsync(back);
+        var body = await Body(await App.AsUser("sales01").PutAsJsonAsync($"{Base}/records/{back}", new
+        {
+            values = new Dictionary<string, object?> { [await KeyOf(S.Plan, "go")] = 1 }, rowVersion = current.GetProperty("rowVersion").GetString()
+        }), HttpStatusCode.Conflict);
+
+        var error = JsonDocument.Parse(body).RootElement;
+        error.GetProperty("code").GetString().Should().Be("StructureCycle");
+        error.ToString().Should().NotContain($"#{a}").And.NotContain($"#{b}");
+        SalesRig.Text(body).Should().Contain("結構形成循環：" + expected);
+    }
+
     [Fact]
     public async Task AutoTransition_Reverse_RespectsLockedTransition()
     {

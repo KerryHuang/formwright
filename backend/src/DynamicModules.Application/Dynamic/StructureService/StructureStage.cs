@@ -1,6 +1,8 @@
 using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Localization;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -18,7 +20,8 @@ namespace DynamicModules.Application.Dynamic.StructureService;
 /// 寫完後以同一份 <see cref="EvaluateAsync"/> 檢查（s4p2 修正第一輪）。
 /// </summary>
 public sealed class StructureStage(
-    IWriteJournal journal, StructureCatalog catalog, IRecordRepository records, References.LookupReader reader)
+    IWriteJournal journal, StructureCatalog catalog, IRecordRepository records, IRecordGate gate,
+    IMessageCatalog messages, RequestLocale locale)
     : IWriteStage
 {
     public int Order => 9;
@@ -68,7 +71,7 @@ public sealed class StructureStage(
         if (StructureGraph.FindCycle(graph, output) is { } cycle)
         {
             var names = new List<string>();
-            foreach (var node in cycle) names.Add(await reader.VisibleTitleAsync(node, ct) ?? $"#{node.ToString(CultureInfo.InvariantCulture)}");
+            foreach (var node in cycle) names.Add((await gate.FindForMessageAsync(node, ct))?.Title is { Length: > 0 } title ? title : messages.Get(locale.Current, MessageText.ReferenceOtherRecords));
             return ServiceResult.Conflict(MessageRef.Of(MessageText.StructureCycle, string.Join(" → ", names)), MessageText.StructureCycle);
         }
         if (StructureGraph.Up(graph, output) + StructureGraph.Down(graph, output) > StructureGraph.MaxDepth)

@@ -2,6 +2,7 @@ using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Localization;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -15,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 佔用自己被釋放（例：同一次寫入扣減餘額時也釋放了這筆來源自己的佔用）時可用量不變，不會觸發。
 /// </summary>
 public sealed class AllocationGuardStage(
-    IWriteJournal journal, IUnitOfWork uow, ILedgerRepository ledgers, IRecordRepository records,
+    IWriteJournal journal, IUnitOfWork uow, ILedgerRepository ledgers, IRecordGate gate,
     AvailabilityCalculator availability, WriteAcknowledgement acknowledgement, IMessageCatalog messages, RequestLocale requestLocale)
     : IWriteStage
 {
@@ -74,22 +75,21 @@ public sealed class AllocationGuardStage(
             MessageRef.Literal(string.Join(" ", warnings.Select(w => w.Message))), MessageText.AllocationGuardWarning);
     }
 
-    /// <summary>「第一維度（其餘維度） 數量 單位」：維度用記錄標題，單位取第一個維度記錄上的單位參照。</summary>
+    /// <summary>
+    /// 「第一維度（其餘維度） 數量 單位」：維度用記錄標題，單位取第一個維度記錄上的單位參照。
+    /// 守衛照真實值擋；操作者看不到的維度只說「其他記錄」，看不到單位就不帶單位（vg1 U4）。
+    /// </summary>
     private async Task<string> DescribeAsync(AllocationSetup setup, List<string?> dims, decimal qty, CancellationToken ct)
     {
-        var titles = new List<string>();
-        Record? first = null;
-        foreach (var d in dims.Where(d => d is not null))
-        {
-            var r = await records.GetAsync(long.Parse(d!, CultureInfo.InvariantCulture), ct);
-            first ??= r;
-            titles.Add(r?.Title ?? d!);
-        }
+        var ids = dims.Where(d => d is not null).Select(d => long.Parse(d!, CultureInfo.InvariantCulture)).ToList();
+        var seen = new List<VisibleRecord?>();
+        foreach (var id in ids) seen.Add(await gate.FindForMessageAsync(id, ct));
+        var titles = seen.Select(r => r?.Title is { Length: > 0 } title ? title : Text(MessageText.ReferenceOtherRecords)).ToList();
         var where = titles.Count == 1 ? titles[0] : Text(MessageText.AllocationWithin, titles[0], string.Join(Text(MessageText.ListSeparator), titles.Skip(1)));
         var unit = "";
-        if (setup.BalanceDef.UnitFieldId is { } unitField && first is not null
-            && EffectApplier.ReferenceId(RecordValueProcessor.Parse(first.ValuesJson).GetValueOrDefault($"f_{unitField}")) is { } unitId)
-            unit = (await records.GetAsync(unitId, ct))?.Title ?? "";
+        if (setup.BalanceDef.UnitFieldId is { } unitField && seen[0] is { } first
+            && EffectApplier.ReferenceId(first.VisibleValues.GetValueOrDefault($"f_{unitField}")) is { } unitId)
+            unit = (await gate.FindForMessageAsync(unitId, ct))?.Title ?? "";
         return Text(MessageText.AllocationQuantity, where, (qty.ToString("0.############", CultureInfo.InvariantCulture) + " " + unit).Trim());
     }
 

@@ -27,7 +27,9 @@ public partial class EffectApplier
         if (failure is not null) return failure;
         var reject = fx.OnShort == EventEffect.OnShortReject;
         var shortages = new List<MessageRef>();
-        var title = (await Records.GetAsync(run.SourceRecordId, ct))?.Title ?? run.SourceRecordId.ToString(CultureInfo.InvariantCulture);
+        // 不足照真實值擋；來源單的標題要操作者看得到才帶（vg1 U4）
+        object title = (await Common.Visibility.RecordGateMessages.FindForMessageAsync(gate, run.SourceRecordId, ct))?.Title is { Length: > 0 } seen
+            ? seen : MessageRef.Of(MessageText.ReferenceOtherRecords);
         var seqOf = await LineSeqAsync(run, fx, ct);
         foreach (var (itemKey, lineValues, lineModule) in lines)
         {
@@ -44,7 +46,7 @@ public partial class EffectApplier
             var claim = Math.Min(need, Math.Max(available, 0));
             if (need > available)
             {
-                shortages.Add(MessageRef.Of(MessageText.AllocationShortLine, $"{title} #{seqOf.GetValueOrDefault(key, 1)}", Format(need), Format(Math.Max(available, 0))));
+                shortages.Add(MessageRef.Of(MessageText.AllocationShortLine, MessageRef.Of(MessageText.TraceListItemNoState, title, $"#{seqOf.GetValueOrDefault(key, 1)}"), Format(need), Format(Math.Max(available, 0))));
                 if (reject) continue;
             }
             if (claim <= 0) continue;
