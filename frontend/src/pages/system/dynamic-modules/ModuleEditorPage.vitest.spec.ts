@@ -1176,6 +1176,27 @@ describe('ModuleEditorPage', () => {
       expect(bodies()).toHaveLength(1);
     });
 
+    it.each([['前一筆成功', true], ['前一筆 401', false]])('#623：登出後同一個帳號重新登入（%s），上一次登入排隊中的存檔不送出；這次登入的照送', async (_label, ok) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      api.getModules.mockResolvedValue([]);
+      const old = await mountPage(detail, true, true, true, '/m/m', { client });
+      const slow = deferred<never>();
+      api.patchModule.mockReturnValueOnce(slow.promise);
+      old.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      await type(zh(old), '上一次登入排隊中');
+      old.unmount();
+      const before = useIdentityStore(lastPinia);
+      before.clear();
+      before.setSession('amy');
+      const again = await mountPage(detail, true, true, true, '/m/m', { client });
+      await type(zh(again), '這次登入');
+      if (ok) slow.resolve({} as never); else slow.reject({ status: 401 });
+      await flushPromises();
+      expect(bodies().map((b) => b.name)).toEqual([undefined, { 'zh-TW': '這次登入' }]);
+      again.unmount();
+    });
+
     it('離頁後改名才失敗：欄位已經不在，改用通知講出原因', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
@@ -1689,6 +1710,30 @@ describe('ModuleEditorPage 送出後立刻離開 (#612)', () => {
     expect(note.message + note.caption).toContain(expected);
     expect(note.caption).toContain('模組');
     w.unmount();
+  });
+
+  // #623：同一次登入內離開頁面仍可完成下載；登出後（同一個帳號重新登入也算）不下載、不再查警告
+  it.each([
+    ['同一次登入內離開（對照組）', () => {}, 1],
+    ['登出', () => useIdentityStore(lastPinia).clear(), 0],
+    ['登出後同一個帳號重新登入', () => { const i = useIdentityStore(lastPinia); const user = i.userId; i.clear(); i.setSession(user); }, 0],
+    ['換帳號', () => { const i = useIdentityStore(lastPinia); i.clear(); i.setSession('bob'); }, 0],
+  ] as const)('#623：匯出範本送出後%s才回來', async (_, act, times) => {
+    for (const unmount of [false, true]) {
+      vi.clearAllMocks();
+      document.body.innerHTML = '';
+      api.getTemplateExportWarnings.mockResolvedValue({ warnings: [], nameFills: [], otherWarnings: [] });
+      const { w, done } = await exportThenLeave();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      if (unmount) w.unmount();
+      act();
+      done.resolve(FILE);
+      await flushPromises();
+      expect(click).toHaveBeenCalledTimes(times);
+      expect(api.getTemplateExportWarnings).toHaveBeenCalledTimes(times);
+      click.mockRestore();
+      if (!unmount) w.unmount();
+    }
   });
 
   it('匯出範本後離開，失敗：通知哪個模組匯出沒成功', async () => {

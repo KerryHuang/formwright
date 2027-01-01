@@ -106,6 +106,7 @@ async function exportTemplate() {
   try {
     const key = moduleKey.value;
     const { blob, fileName, warningCount } = await dynamicApi.exportTemplate(key);
+    if (!sameSession()) return; // 上一次登入取得的檔案不下載（#623）；同一次登入內離開頁面照樣下載
     saveBlob(blob, fileName);
     if (warningCount > 0 && await trip.where() !== 'ended') await showNameFills(key, trip.where, label);
   } catch (e) {
@@ -312,9 +313,9 @@ let saves: ModuleSave[] = [];
 const overlay = (base: ModuleDetail, list: ModuleSave[]): ModuleDetail => list.reduce(
   (m, s) => ({ ...m, ...Object.fromEntries(Object.entries(s.patch).map(([k, v]) => [k, v ?? undefined])) }), base);
 const latest = () => overlay(mod.value!, saves.filter((s) => s.key === moduleKey.value));
-/** 回 false：提交的人已經登出或換人，不送（否則會用現在這個人的身分寫入）。 */
+/** 回 false：提交時的那次登入已經結束（同一個帳號重新登入也算，#623），不送（否則會用現在這個人的身分寫入）。 */
 async function putModule(save: ModuleSave): Promise<boolean> {
-  if (identity.userId !== save.userId) {
+  if (!sameSession() || identity.userId !== save.userId) {
     saves = saves.filter((s) => s !== save);
     return false;
   }
