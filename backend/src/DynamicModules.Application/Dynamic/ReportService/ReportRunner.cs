@@ -182,15 +182,15 @@ public partial class ReportRunner(
             && await ActiveModuleAsync(parentKey, ct) is null) return disabled();
 
         var refs = AllRefs(d);
-        var targets = new Dictionary<string, Module>();
+        var targets = new Dictionary<ReportTargetKey, Module>();
         foreach (var r in refs.Where(r => r.ViaFieldId is not null))
         {
             var source = r.Source == "main" ? main : r.Source == "child" ? child : null;
             var via = source?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == r.ViaFieldId && f.Status == FieldStatus.Active);
-            if (via?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target || targets.ContainsKey(target.Key)) continue;
+            if (via?.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target || targets.ContainsKey(ReportTargetKey.Of(via))) continue;
             var module = await ActiveModuleAsync(target.Key, ct);
             if (module is null) return disabled();
-            targets[target.Key] = module;
+            targets[ReportTargetKey.Of(via)] = module;
         }
 
         // 2. 模組 Read；匯出時資料範圍同時要符合 PrintExport（共用主檔逐動作範圍，審查必修 2）
@@ -205,11 +205,14 @@ public partial class ReportRunner(
             return chains[detail.Key] = await DetailChain.OfAsync(detail, k => ActiveModuleAsync(k, ct)) is { } chain
                 && await chain.AuthorizeAsync(m => ReadableAsync(m), (parent, m) => ReadableAsync(m, parent)) is { } layers ? new DetailAccess(chain, layers) : null;
         }
-        // 格子的參照標題：明細與子表同上；一般模組匯出時要在讀取與列印匯出的交集內。沒有列印匯出權就看不到，
+        // 參照目標（格子的標題、帶出欄位、條件都用這一份）：明細追溯看根表頭那條鏈；一般參照指向明細時另外要明細自身的授權，
+        // 列與欄位取交集，和單據同一個判準（IRecordGate.OpenReferencedAsync）。一般模組匯出時要在讀取與列印匯出的交集內。沒有列印匯出權就看不到，
         // 不走單據匯出只看讀取的退回（T-26 只用在單據匯出與列印；報表匯出前已整張擋下）
-        async Task<DetailAccess?> TitleAccessAsync(Module target)
+        async Task<DetailAccess?> TargetAccessAsync(Module target, bool lineTrace)
         {
-            if (ModuleRelations.IsDetail(target)) return await ReadableChainAsync(target);
+            if (ModuleRelations.IsDetail(target))
+                return await ReadableChainAsync(target) is not { } traced ? null : lineTrace ? traced
+                    : await ReadableAsync(target) is { } own ? traced with { Own = own } : null;
             return await ReadableAsync(target) is not { } perms || await DetailChain.OfAsync(target, _ => Task.FromResult<Module?>(null)) is not { } chain ? null
                 : new DetailAccess(chain, [perms]);
         }
@@ -232,21 +235,22 @@ public partial class ReportRunner(
             if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
             childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct), childScope);
         }
-        var targetSides = new Dictionary<string, Side>();
+        var targetSides = new Dictionary<ReportTargetKey, Side>();
         foreach (var (key, module) in targets)
         {
             // 帶出的目標是明細或子表（經明細追溯參照）：依根表頭授權（同 ReferenceResolver 的明細追溯，#539 修正第二、三輪）——
             // 根表頭與其下每一層（取自根表頭）都要可讀，欄位遮罩用目標那一層的（AuthorizeDetailAsync），取值範圍是各層交集、
-            // 經每一層的明細欄位逐層回到根表頭；匯出時各層都已含 PrintExport（ReadableAsync）。任一層不存在、停用或讀不到時整個目標當不可讀（restricted）
+            // 經每一層的明細欄位逐層回到根表頭；匯出時各層都已含 PrintExport（ReadableAsync）。任一層不存在、停用或讀不到時整個目標當不可讀（restricted）。
+            // 一般參照另外和明細自身的授權取交集
             var rollupsOf = await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct);
             if (!ModuleRelations.IsDetail(module))
             {
                 targetSides[key] = new Side(module, await ReadableAsync(module), rollupsOf);
                 continue;
             }
-            targetSides[key] = await ReadableChainAsync(module) is not { } detail
+            targetSides[key] = await TargetAccessAsync(module, key.LineTrace) is not { } detail
                 ? new Side(module, null, rollupsOf)
-                : new Side(module, detail.Perms, rollupsOf, detail.Chain.OnTarget(DetailChain.Combined(detail.Layers)), detail.Chain.OnTarget(RecordScope.All));
+                : new Side(module, detail.Perms, rollupsOf, detail.Chain.OnTarget(DetailChain.Combined(detail.Layers)).And(detail.Own?.Records ?? RecordScope.All), detail.Chain.OnTarget(RecordScope.All));
         }
 
         // 3. 欄位存在且啟用
@@ -285,10 +289,11 @@ public partial class ReportRunner(
             if (f.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } refTarget) continue;
             var target = await ActiveModuleAsync(refTarget.Key, ct);
             if (target is null) return disabled();
-            // 目標是明細或子表（明細追溯）：和目錄、ReportModuleLoader 一樣取根表頭的授權，不看明細模組自己的授權列；
-            // 格子的標題含上一層表頭的標題（ReferenceResolver），所以上一層的標題也要看得到
+            // 目標是明細或子表：和格子的標題解析、目錄、ReportModuleLoader 同一個判準（TargetAccessAsync）；
+            // 明細追溯的標題含上一層表頭的標題（ReferenceResolver），所以上一層的標題也要看得到
             var readable = ModuleRelations.IsDetail(target)
-                ? await ReadableChainAsync(target) is { } detail && detail.Chain.Layers.Zip(detail.Layers).TakeLast(2).All(x => x.First.TitleVisibleTo(x.Second))
+                ? await TargetAccessAsync(target, f.Config.Relation == ReferenceRelation.LineTrace) is { } detail
+                    && detail.Chain.Layers.Zip(detail.Layers).TakeLast(2).All(x => x.First.TitleVisibleTo(x.Second)) && target.TitleVisibleTo(detail.Perms)
                 : await ReadableAsync(target) is { } perms && target.TitleVisibleTo(perms);
             if (!readable) return hiddenField();
         }
@@ -335,10 +340,10 @@ public partial class ReportRunner(
         // 位數來源欄位只多組它的格子、不進 bound：看不到或不能用時只是不補零，不擋整張報表
         var sources = probe is null ? null : DecimalsSources(probe, bound, mainSide, childSide, targetSides, lc);
         var loaded = sources is null ? bound.Values.ToList() : [.. bound.Values.Concat(sources.Values.Where(b => !bound.ContainsKey(b.Key)))];
-        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, TitleAccessAsync, ct);
+        var mainCells = await BuildCellsAsync(mainSide, mainRows, loaded, ctx, TargetAccessAsync, ct);
         var childCells = childSide is null
             ? new Dictionary<long, Dictionary<string, ReportCell>>()
-            : await BuildCellsAsync(childSide, childRows, loaded, ctx, TitleAccessAsync, ct);
+            : await BuildCellsAsync(childSide, childRows, loaded, ctx, TargetAccessAsync, ct);
 
         // 6. 條件先套主模組與其帶出欄位，再過濾子記錄（spec §6.2）；日期區間作用在主要日期欄位那一邊。
         // 條件是參數：列結構報表用同一份載入的資料，對每一列各組一次「報表條件加列條件」的列
@@ -506,7 +511,7 @@ public partial class ReportRunner(
     }
 
     private (Bound?, string?) Bind(
-        ReportFieldRef r, string key, Side main, Side? child, IReadOnlyDictionary<string, Side> targets, LocaleContext lc)
+        ReportFieldRef r, string key, Side main, Side? child, IReadOnlyDictionary<ReportTargetKey, Side> targets, LocaleContext lc)
     {
         var source = r.Source == "main" ? main : r.Source == "child" ? child : null;
         if (source is null) return (null, messages.Get(lc, ReportText.FieldGone));
@@ -519,7 +524,7 @@ public partial class ReportRunner(
             return (null, MissingMessage(source, r.ViaFieldId.Value, lc));
         if (refTarget.Kind == ReferenceTarget.EntityKind)
             return r.FieldId == EntityTitleFieldId ? (new Bound(r, key, source, via, null, null), null) : (null, messages.Get(lc, ReportText.FieldGone));
-        var target = targets[refTarget.Key];
+        var target = targets[ReportTargetKey.Of(via)];
         return target.Active(r.FieldId) is { } field
             ? (new Bound(r, key, source, field, via, target), null)
             : (null, MissingMessage(target, r.FieldId, lc));

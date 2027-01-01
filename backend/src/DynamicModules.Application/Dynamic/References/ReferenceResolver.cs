@@ -47,9 +47,10 @@ public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, Refe
     /// <summary>
     /// 同上，但每個目標模組（一般參照與明細追溯都算）用呼叫端逐層授權的結果，不在這裡重新以 Read 授權；回 null＝看不到。
     /// 給報表用：匯出時要同時符合列印匯出的範圍，而且標題、條件與帶出欄位要用同一份授權。
+    /// <paramref name="access"/> 的第二個參數：這一欄是不是明細追溯；同一個明細模組的兩種參照判準不同。
     /// </summary>
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
-        Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, Func<Module, Task<DetailAccess?>> access, CancellationToken ct) =>
+        Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, Func<Module, bool, Task<DetailAccess?>> access, CancellationToken ct) =>
         ResolveCoreAsync(module, perms.CanSee, ValuesOf(rows), Within(access), true, ct);
 
     /// <summary>
@@ -64,8 +65,8 @@ public class ReferenceResolver(IModuleRepository modules, IRecordGate gate, Refe
         Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct) =>
         ResolveCoreAsync(module, perms.CanSee, ValuesOf(rows), With(readAccess, ct), false, ct);
 
-    private ViewOf Within(Func<Module, Task<DetailAccess?>> access) =>
-        async (target, _) => await access(target) is { } granted ? gate.With(granted) : null;
+    private ViewOf Within(Func<Module, bool, Task<DetailAccess?>> access) =>
+        async (target, relation) => await access(target, relation == ReferenceRelation.LineTrace) is { } granted ? gate.With(granted) : null;
 
     private ViewOf With(Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct) =>
         (target, _) => gate.OpenReferencedAsync(target, readAccess, ct);

@@ -47,18 +47,23 @@ public class GetReportCatalogHandler(
         if (access.Permissions is not { } perms) return access.Denied!;
 
         var lc = requestLocale.For(request.Locale);
-        var targets = new Dictionary<string, Side?>();
+        var targets = new Dictionary<ReportTargetKey, Side?>();
         var rollupSources = new Dictionary<long, Module?>();
-        async Task<Side?> TargetAsync(string key)
+        async Task<Side?> TargetAsync(Field reference)
         {
+            var key = ReportTargetKey.Of(reference);
             if (targets.TryGetValue(key, out var cached)) return cached;
             Side? side = null;
-            if (await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } m && m.IsReadable()
-                // 目標是明細或子表時照根表頭逐層授權（#547），和 ReportModuleLoader 存檔時的判斷一致
-                && await DetailChain.AuthorizedAsync(m, modules, guard, PermissionAction.Read, ct) is { } target)
+            if (await modules.GetByKeyAsync(key.Module, includeChildren: true, ct) is { } m && m.IsReadable()
+                // 目標是明細或子表時照根表頭逐層授權（#547），一般參照另外要明細自身的授權（vg1 U4），和 ReportModuleLoader 存檔時的判斷一致
+                && await DetailChain.AuthorizedAsync(m, modules, guard, PermissionAction.Read, ct) is { } chain
+                && (key.LineTrace || !ModuleRelations.IsDetail(m) ? chain : await WithOwnAsync(chain, m)) is { } target)
                 side = new Side(m, target.Perms, await ReportRollups.DetailRollupsAsync(modules, m, rollupSources, ct));
             return targets[key] = side;
         }
+
+        async Task<DetailAccess?> WithOwnAsync(DetailAccess access, Module detail) =>
+            (await guard.AuthorizeAsync(detail, PermissionAction.Read, ct)).Permissions is { } own ? access with { Own = own } : null;
 
         async Task<(List<CatalogField>, List<CatalogVia>)> ListAsync(Side side)
         {
@@ -76,7 +81,7 @@ public class GetReportCatalogHandler(
                     continue;
                 }
                 // 目標模組不可讀（或未啟用）時存檔其實允許，但每個值都會是（無權限）、分組只有一組，放進條件還會整張擋下，選了沒有意義，所以直接參照與帶出都不列
-                if (await TargetAsync(target.Key) is not { } t) continue;
+                if (await TargetAsync(f) is not { } t) continue;
                 fields.Add(ToField(f, lc) with { RefIsDetail = ModuleRelations.IsDetail(t.Module) });
                 // 帶出只走一層：目標模組的參照欄位不列
                 var targetFields = Visible(t, ReportFieldEligibility.ExcludedFieldIds(t.Module, t.DetailRollups))

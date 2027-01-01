@@ -102,7 +102,7 @@ public partial class ReportRunner
 
     /// <summary>記憶體路徑能讀的位數來源欄位（鍵是 <see cref="ReportCalculator.KeyOf"/>）；和報表欄位同一套授權，不能用的不列。</summary>
     private Dictionary<string, Bound> DecimalsSources(
-        DecimalsProbe probe, IReadOnlyDictionary<string, Bound> bound, Side main, Side? child, IReadOnlyDictionary<string, Side> targets,
+        DecimalsProbe probe, IReadOnlyDictionary<string, Bound> bound, Side main, Side? child, IReadOnlyDictionary<ReportTargetKey, Side> targets,
         LocaleContext lc)
     {
         var usable = new Dictionary<string, Bound>();

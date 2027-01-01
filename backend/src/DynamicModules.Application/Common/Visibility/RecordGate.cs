@@ -44,6 +44,12 @@ public interface IRecordGate
     Task<IReadOnlyDictionary<long, VisibleRecord?>> FindManyAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
 
     /// <summary>
+    /// 只知道 id 的一批表頭，寫入守衛的說明要帶它們的標題：判準同 <see cref="OpenForMessageAsync"/>（排程帶完整內容），每個模組查一次。
+    /// 看不到、不存在、已刪除或是明細的都不在結果裡。
+    /// </summary>
+    Task<IReadOnlyDictionary<long, VisibleRecord>> FindManyForMessageAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct);
+
+    /// <summary>
     /// 看得到的表頭底下，某一列屬於哪個明細模組、依 id 排第幾（1 起）。明細的讀取權與範圍取自表頭，所以表頭看得到就能說；
     /// 只回結構，不交出列的值。不是這張表頭的列、列已刪除或明細模組不可讀回 null。
     /// </summary>
@@ -235,6 +241,19 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
         return result;
     }
 
+    public async Task<IReadOnlyDictionary<long, VisibleRecord>> FindManyForMessageAsync(IReadOnlyCollection<long> recordIds, CancellationToken ct)
+    {
+        var result = new Dictionary<long, VisibleRecord>();
+        foreach (var group in (await records.LocateAsync(recordIds.Distinct().ToList(), ct)).GroupBy(r => r.ModuleId, r => r.Id))
+        {
+            if (await modules.GetByIdAsync(group.Key, includeChildren: true, ct) is not { } module || !module.IsReadable() || ModuleRelations.IsDetail(module)
+                || await OpenForMessageAsync(module, ct) is not { } view) continue;
+            foreach (var (id, hit) in await view.ByIdsAsync(group.ToList(), ct))
+                if (hit.Record is { } seen) result[id] = seen;
+        }
+        return result;
+    }
+
     public async Task<(Module Module, int Seq)?> LineOfAsync(VisibleRecord header, long lineId, CancellationToken ct)
     {
         if ((await records.LocateAsync([lineId], ct)).FirstOrDefault() is not { } located
@@ -246,7 +265,8 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
 
     public IModuleView With(Module header, EffectivePermissions perms) => ModuleView.Of(header, perms, records, written: false);
 
-    public IModuleView With(DetailAccess access) => new ModuleView(access.Chain, access.Layers, records);
+    public IModuleView With(DetailAccess access) =>
+        access.Own is { } own ? ModuleView.Referenced(access, own, records) : new ModuleView(access.Chain, access.Layers, records);
 
     public Task<IModuleView?> OpenReferencedAsync(Module target, bool lineTrace, bool forExport, CancellationToken ct) =>
         reader.ReadAsync<IModuleView>(false, async () =>
@@ -256,7 +276,7 @@ public sealed class RecordGate(IModuleRepository modules, IRecordRepository reco
             if (lineTrace) return await ChainAsync() is { } traced ? With(traced) : null;
             if (await OwnAsync(target, forExport, ct) is not { } own) return null;
             if (ModuleRelations.ParentKeyOf(target) is null) return With(target, own);
-            return await ChainAsync() is { } access ? ModuleView.Referenced(access, own, records) : null;
+            return await ChainAsync() is { } access ? With(access with { Own = own }) : null;
 
             Task<DetailAccess?> ChainAsync() => forExport ? DetailChain.AuthorizedForExportAsync(target, modules, guard, ct)
                 : DetailChain.AuthorizedAsync(target, modules, guard, PermissionAction.Read, ct);
@@ -351,7 +371,7 @@ internal sealed class ModuleView : IModuleView
     /// 範圍是逐層連回的根表頭範圍，加上明細模組自己的授權 <paramref name="own"/> 套在列上；欄位兩份都看得到才算。
     /// </summary>
     public static ModuleView Referenced(DetailAccess access, EffectivePermissions own, IRecordRepository records) =>
-        new(access.Chain.Target, access.Perms.Within(own), DetailChain.Combined(access.Layers), LinksOf(access.Chain),
+        new(access.Chain.Target, access.Layers[^1].Within(own), DetailChain.Combined(access.Layers), LinksOf(access.Chain),
             SeesStatus(access.Chain.Root, access.Layers[0]), records, false, UpperOf(access.Chain, access.Layers, records), own.Records);
 
     /// <summary>同上，<paramref name="layers"/> 是每一層各自的授權：上層的範圍以上層的記錄表達，往下連到目標列。</summary>
@@ -512,4 +532,12 @@ public static class RecordGateMessages
     /// <summary>只知道 id 的一筆，寫入守衛的說明要帶它的標題：同 <see cref="IRecordGate.OpenForMessageAsync"/>，排程帶完整內容。看不到、不存在或已刪除回 null。</summary>
     public static async Task<VisibleRecord?> FindForMessageAsync(this IRecordGate gate, long recordId, CancellationToken ct) =>
         await gate.LocateAsync(recordId, ct) is { } located && await gate.OpenForMessageAsync(located.Module, ct) is { } view ? await view.ReadAsync(located, ct) : null;
+
+    /// <summary>
+    /// 參照欄位 <paramref name="reference"/> 指到的那一筆，判準同參照標題（<see cref="IRecordGate.OpenReferencedAsync(Module, bool, bool, CancellationToken)"/>）：
+    /// 一般參照指向明細時要有明細自身的授權與完整上層鏈，明細追溯只看鏈。看不到、不存在或已刪除回 null。
+    /// </summary>
+    public static async Task<VisibleRecord?> FindReferencedAsync(this IRecordGate gate, Field reference, long recordId, CancellationToken ct) =>
+        reference.Config.Relation == ReferenceRelation.LineTrace ? await gate.FindAnyAsync(recordId, ct)
+            : (await gate.FindManyAsync([recordId], ct)).GetValueOrDefault(recordId);
 }

@@ -346,7 +346,7 @@ public static class ReportRules
                 var via = Active(side.Module, r.ViaFieldId.Value);
                 if (via is not { Type: FieldType.Reference, Config.RefTarget: { } target } || !side.Perms.CanSee(via)) { errors.Add($"帶出的參照欄位 {r.ViaFieldId} 不存在或無權限"); return null; }
                 if (target.Kind == ReferenceTarget.EntityKind) field = r.FieldId == 0 ? via : null;
-                else if (set.Targets.TryGetValue(target.Key, out var t)) { owner = t; field = Active(t.Module, r.FieldId); }
+                else if (set.Targets.TryGetValue(ReportTargetKey.Of(via), out var t)) { owner = t; field = Active(t.Module, r.FieldId); }
                 else { errors.Add("帶出的目標模組不存在或未啟用"); return null; }
             }
             if (field is null || !owner.Perms.CanSee(field)) { errors.Add($"欄位 {r.FieldId} 不存在、未啟用或無權限"); return null; }

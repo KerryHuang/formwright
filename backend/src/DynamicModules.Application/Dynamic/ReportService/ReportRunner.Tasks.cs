@@ -35,7 +35,7 @@ public partial class ReportRunner
             // 存檔驗證擋掉的形狀（子模組、帶出、不可選的欄位）出現在這裡代表定義被直接改壞，fail closed
             if (r.Source != "main" || r.ViaFieldId is not null || !selectable.Contains(r.FieldId))
                 return Fail(FieldMissingState, messages.Get(lc, ReportText.FieldGone));
-            var (b, problem) = Bind(r, key, side, null, new Dictionary<string, Side>(), lc);
+            var (b, problem) = Bind(r, key, side, null, new Dictionary<ReportTargetKey, Side>(), lc);
             if (b is null) return Fail(FieldMissingState, problem!);
             bound[key] = b with { Restrictable = F.Restrictable.Contains(r.FieldId) };
         }
@@ -45,7 +45,7 @@ public partial class ReportRunner
             {
                 var key = ReportCalculator.KeyOf(r);
                 if (bound.ContainsKey(key)) continue;
-                var (b, problem) = Bind(r, key, side, null, new Dictionary<string, Side>(), lc);
+                var (b, problem) = Bind(r, key, side, null, new Dictionary<ReportTargetKey, Side>(), lc);
                 if (b is null) return Fail(FieldMissingState, problem!);
                 bound[key] = b with { Restrictable = F.Restrictable.Contains(r.FieldId) };
             }

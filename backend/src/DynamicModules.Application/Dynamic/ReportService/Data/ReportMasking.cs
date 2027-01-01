@@ -52,7 +52,7 @@ public static class ReportMasking
         var via = Find(side.Module, r.ViaFieldId.Value);
         if (via is not { Config.RefTarget: { } target } || !side.Perms.CanSee(via)) return via is null;
         if (target.Kind == ReferenceTarget.EntityKind) return true;
-        return set.Targets.TryGetValue(target.Key, out var t) && FieldVisible(Find(t.Module, r.FieldId), t, set);
+        return set.Targets.TryGetValue(ReportTargetKey.Of(via), out var t) && FieldVisible(Find(t.Module, r.FieldId), t, set);
     }
 
     /// <summary>找不到的欄位沒有內容可洩漏（視為可見）；參照欄位還要目標可讀且標題可見，否則條件結果會洩漏目標內容。</summary>
@@ -60,7 +60,7 @@ public static class ReportMasking
     {
         if (f is null) return true;
         if (!side.Perms.CanSee(f)) return false;
-        if (f.Type != FieldType.Reference || f.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target) return true;
-        return set.Targets.TryGetValue(target.Key, out var t) && t.Module.TitleVisibleTo(t.Perms);
+        if (f.Type != FieldType.Reference || f.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind }) return true;
+        return set.Targets.TryGetValue(ReportTargetKey.Of(f), out var t) && t.Module.TitleVisibleTo(t.Perms);
     }
 }

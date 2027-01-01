@@ -120,11 +120,12 @@ public sealed class DetailChain
 }
 
 /// <summary>逐層授權過的一條（<see cref="DetailChain.AuthorizedAsync"/>）：欄位看目標那一層，列的範圍逐層連回未刪除的根表頭。</summary>
-public sealed record DetailAccess(DetailChain Chain, IReadOnlyList<EffectivePermissions> Layers)
+/// <param name="Own">一般參照指向明細時，明細模組自己的授權：列與欄位都和整條鏈取交集。明細追溯只看鏈，是 null。</param>
+public sealed record DetailAccess(DetailChain Chain, IReadOnlyList<EffectivePermissions> Layers, EffectivePermissions? Own = null)
 {
     /// <summary>目標那一層的權限（動作與欄位）。它的 <see cref="EffectivePermissions.Records"/> 以根表頭表達，套在列上要用 <see cref="Rows"/>。</summary>
-    public EffectivePermissions Perms => Layers[^1];
+    public EffectivePermissions Perms => Own is null ? Layers[^1] : Layers[^1].Within(Own);
 
     /// <summary>套在目標記錄上的範圍（<see cref="DetailChain.RowsOf"/>）；目標是表頭時就是它自己的範圍。</summary>
-    public RecordScope Rows { get; } = Chain.RowsOf(Layers);
+    public RecordScope Rows => Own is null ? Chain.RowsOf(Layers) : Chain.OnTarget(DetailChain.Combined(Layers)).And(Own.Records);
 }

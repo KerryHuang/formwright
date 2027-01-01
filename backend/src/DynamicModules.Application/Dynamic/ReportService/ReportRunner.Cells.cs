@@ -34,7 +34,7 @@ public partial class ReportRunner
     /// <summary>每筆記錄、每個被引用的欄位都有一格，缺值是 empty；計算器的分母與條件判斷都靠它。</summary>
     /// <param name="access">參照目標的逐層授權：匯出時已含列印匯出的範圍，標題解析與條件判斷才和帶出欄位一致。</param>
     private async Task<Dictionary<long, Dictionary<string, ReportCell>>> BuildCellsAsync(
-        Side side, IReadOnlyList<Record> rows, IEnumerable<Bound> all, RunContext ctx, Func<Module, Task<DetailAccess?>> access, CancellationToken ct)
+        Side side, IReadOnlyList<Record> rows, IEnumerable<Bound> all, RunContext ctx, Func<Module, bool, Task<DetailAccess?>> access, CancellationToken ct)
     {
         var bounds = all.Where(b => b.Source == side).ToList();
         var parsed = rows.Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson))).ToList();
@@ -111,7 +111,7 @@ public partial class ReportRunner
 
     private async Task<ViaLookup> LoadViaAsync(
         IReadOnlyList<Bound> group, IEnumerable<Dictionary<string, JsonElement?>> sourceValues,
-        Func<Module, Task<DetailAccess?>> access, CancellationToken ct)
+        Func<Module, bool, Task<DetailAccess?>> access, CancellationToken ct)
     {
         var target = group[0].Target!;
         if (target.Perms is null) return NoVia;
