@@ -10,7 +10,9 @@ using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
@@ -179,5 +181,41 @@ public class ConversionLineFilterTests : DesignerTestBase
         (await Matches(r, where, new() { [$"f_{r.LineKind}"] = J($"\"opt_{r.KindA}\"") })).Should().BeTrue();
         (await Matches(r, where, new() { [$"f_{r.LineKind}"] = J($"\"opt_{r.KindB}\"") })).Should().BeFalse();
         (await Matches(r, where, new())).Should().BeFalse();
+    }
+
+    /// <summary>#638：同一個 scope 的下一個請求要重新看讀者對 via 模組的讀取權，不沿用撤權前的。</summary>
+    [Fact]
+    public async Task V638_Via_access_is_judged_again_for_the_next_request_in_the_same_scope()
+    {
+        var r = await Build();
+        var conditions = new[] { new ConversionLineWhere(r.Via, r.ItemType, [r.Goods]) };
+        var code = (await Svc<IModuleRepository>().GetByKeyAsync("wf-item", includeChildren: false, default))!.ProgramCode;
+        var group = Db.Context.Set<UserGroupMapping>().First(m => m.UserId == "sales01").GroupId;
+        async Task AllowAsync(bool read)
+        {
+            await Db.Context.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == code).ExecuteDeleteAsync();
+            if (read)
+            {
+                Db.Context.Add(new GroupProgramPrivilege { GroupId = group, ProgramCode = code, CanRead = true });
+                await Db.Context.SaveForTestsAsync();
+            }
+            Db.Context.ChangeTracker.Clear();
+        }
+        await AllowAsync(true);
+        As("sales01");
+        using var scope = NewScope();
+        var (filter, sender) = (scope.ServiceProvider.GetRequiredService<ConversionLineFilter>(), scope.ServiceProvider.GetRequiredService<MediatR.ISender>());
+        async Task<bool> SeesAsync()
+        {
+            await sender.Send(new DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord.GetRecordRequest(0));
+            return await filter.ReaderAccessAsync(conditions, r.Line, _ => true, default) is not null;
+        }
+
+        (await SeesAsync()).Should().BeTrue();
+        await AllowAsync(false);
+        (await SeesAsync()).Should().BeFalse();
+        await AllowAsync(true);
+        (await SeesAsync()).Should().BeTrue();
+        As("admin");
     }
 }

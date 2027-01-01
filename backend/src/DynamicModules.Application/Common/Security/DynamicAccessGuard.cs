@@ -7,7 +7,7 @@ namespace DynamicModules.Application.Common.Security;
 public class DynamicAccessGuard(
     ICurrentUser user, IProgramRepository programs, IPermissionRepository permissions, ISystemIdentity system,
     FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules, IRecordRepository records, IAppRepository apps,
-    Dynamic.PlanService.PlanReadMask planMask)
+    Dynamic.PlanService.PlanReadMask planMask, GrantEpoch epoch)
     : IDynamicAccessGuard
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
@@ -88,6 +88,7 @@ public class DynamicAccessGuard(
     private async Task<EffectivePermissions?> MaskedAsync(Module module, EffectivePermissions effective, PermissionAction action, CancellationToken ct) =>
         effective.Can(action) ? await planMask.ApplyAsync(module, await locks.ApplyAsync(module, effective, ct), this, ct) : null;
 
+    private (int, int)? _seen;
     private HashSet<long>? _masterModuleIds;
     private Dictionary<long, IReadOnlySet<string>>? _membersByGroup;
 
@@ -98,7 +99,8 @@ public class DynamicAccessGuard(
         if (record.ModuleId != header.Id) return false;
         var inputs = await permissions.LoadInputsAsync(user.UserId, header, ct);
         // 共用主檔身分以應用程式種類為準（同 MasterGrants.IsMasterModuleAsync），不從權限輸入有沒有逐動作範圍推斷；
-        // 守衛是每個請求一份，主檔名單與群組成員在同一請求內只查一次（連帶刪除多筆時不重複查，S-R1）
+        // 主檔名單與群組成員在同一請求內只查一次（連帶刪除多筆時不重複查，S-R1）
+        if (epoch.Moved(ref _seen)) (_masterModuleIds, _membersByGroup) = (null, null);
         _masterModuleIds ??= (await apps.ListAsync(ct)).Where(a => a.Kind == AppKind.Master).SelectMany(a => a.Modules.Select(m => m.ModuleId)).ToHashSet();
         var sharedMaster = _masterModuleIds.Contains(header.Id);
         IReadOnlyDictionary<long, IReadOnlySet<string>>? members = null;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.Extensions.Logging;
@@ -13,7 +14,7 @@ public sealed record PolicyResolution(string Factory, string? System, string? Ov
 
 /// <summary>
 /// 政策的唯一讀值入口（設計 docs/superpowers/specs/2026-11-11-policy-settings-design.md §3.1、§6）。
-/// 查值順序：模組覆寫 → 全系統值 → 部署出廠值 → 程式出廠值；壞值退回上一層並記 Warning。同一個 scope 內快取。
+/// 查值順序：模組覆寫 → 全系統值 → 部署出廠值 → 程式出廠值；壞值退回上一層並記 Warning。同一個請求內（<see cref="GrantEpoch"/>）快取。
 /// </summary>
 public interface IPolicyReader
 {
@@ -23,15 +24,16 @@ public interface IPolicyReader
     Task<string> ChoiceAsync(PolicyDefinition def, long? moduleId, CancellationToken ct);
     /// <summary>RoleSet、CodeSet、CodeList 與 Recipients（項目字串）；空字串回空清單。</summary>
     Task<IReadOnlyList<string>> ListAsync(PolicyDefinition def, long? moduleId, CancellationToken ct);
-    /// <summary>寫入政策後呼叫，清掉這個 scope 的快取。</summary>
+    /// <summary>寫入政策後呼叫，清掉這個請求的快取。</summary>
     void Invalidate();
 }
 
 public sealed class PolicyReader(
     ISystemSettingRepository settings, IModulePolicyRepository overrides, PolicyEnvironmentDefaults env, PolicyOptionSource options,
-    ILogger<PolicyReader> logger)
+    ILogger<PolicyReader> logger, GrantEpoch epoch)
     : IPolicyReader
 {
+    private (int, int)? _seen;
     private const string SystemPrefix = "policy.";
 
     private IReadOnlyDictionary<string, string>? _system;
@@ -39,6 +41,7 @@ public sealed class PolicyReader(
 
     public async Task<PolicyResolution> ResolveAsync(PolicyDefinition def, long? moduleId, CancellationToken ct)
     {
+        if (epoch.Moved(ref _seen)) Invalidate();
         var factory = env.FactoryOf(def);
         _system ??= await settings.ListByPrefixAsync(SystemPrefix, ct);
         var stored = _system.GetValueOrDefault(def.SettingKey);

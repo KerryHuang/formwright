@@ -118,14 +118,16 @@ public static partial class McpDesignReferences
 
 /// <summary>
 /// 欄位是不是 AI 看不到的（mcp3 設計 §7.3 (2)、T-14）：依欄位所在模組算 <see cref="McpDesignAiMask"/>（標了「不提供給 AI」與依賴它的計算欄位），
-/// 同一次請求內每個模組只算一次。找不到的欄位 id 不算看不到（引用本身由設計器 handler 驗證並拒絕）。
+/// 同一次請求內（<see cref="Common.Security.GrantEpoch"/>）每個模組只算一次。找不到的欄位 id 不算看不到（引用本身由設計器 handler 驗證並拒絕）。
 /// </summary>
-public sealed class McpAiVisibility(IModuleRepository modules, McpDesignAiMask mask)
+public sealed class McpAiVisibility(IModuleRepository modules, McpDesignAiMask mask, Common.Security.GrantEpoch epoch)
 {
+    private (int, int)? _seen;
     private readonly Dictionary<long, IReadOnlySet<long>> _masks = new();
 
     public async Task<bool> AnyHiddenAsync(IEnumerable<long> fieldIds, CancellationToken ct)
     {
+        if (epoch.Moved(ref _seen)) _masks.Clear();
         foreach (var id in fieldIds.Distinct().Order())
         {
             if (await modules.GetByFieldIdAsync(id, ct) is not { } module) continue;

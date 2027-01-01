@@ -18,12 +18,12 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 另外先經 <see cref="ReaderAccessAsync"/>／<see cref="ReaderMatchesAsync"/> 確認讀者看得到條件依賴的欄位與記錄（#525）。
 /// 判斷不到一律不符合（D-10）：via 或條件欄位不存在、停用、型別不對，via 空白、指向的記錄已刪除，條件欄位沒有值、不在選項裡。
 /// 每個請求一份（scoped），同一請求多列指向同一筆記錄時只讀一次，同一位讀者對同一個 via 模組只授權一次（vg1 設計 §10）；
-/// 同一個 scope 換到下一個請求（日誌的 Generation 變了）全部重來；請求途中寫入記錄或回滾（DataVersion 變了）只重讀記錄的值，授權沿用。
+/// 同一個 scope 換到下一個請求（<see cref="GrantEpoch"/> 換代）全部重來；請求途中寫入記錄或回滾（DataVersion 變了）只重讀記錄的值，授權沿用。
 /// </summary>
 public class ConversionLineFilter(IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard, ReaderContext reader,
-    ICurrentUser user, ISystemIdentity system, IWriteJournal journal)
+    ICurrentUser user, ISystemIdentity system, IWriteJournal journal, GrantEpoch epoch)
 {
-    private int _generation = -1;
+    private (int, int)? _seen;
     private int _dataVersion = -1;
     private readonly Dictionary<(string? User, bool System, string Module), (Module Owner, EffectivePermissions Permissions)?> _owners = new();
     private readonly Dictionary<(string Module, long Id), IReadOnlyDictionary<string, JsonElement?>?> _targets = new();
@@ -89,12 +89,9 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
 
     private void Sync()
     {
-        if (_generation != journal.Generation)
-        {
-            _owners.Clear();
-            _generation = journal.Generation;
-        }
-        if (_dataVersion == journal.DataVersion) return;
+        var moved = epoch.Moved(ref _seen);
+        if (moved) _owners.Clear();
+        if (!moved && _dataVersion == journal.DataVersion) return;
         _targets.Clear();
         _readerTargets.Clear();
         _dataVersion = journal.DataVersion;

@@ -12,8 +12,9 @@ namespace DynamicModules.Application.Common.Security;
 /// 兩道：<see cref="Dynamic.RecordService.RecordValueProcessor"/> 對「明確給了不同的值」整筆 409（<see cref="FrozenFieldException"/>）；
 /// 各寫回 ValuesJson 的落地點再用 <see cref="Restore"/> 把凍結欄位蓋回舊值。查詢結果在同一個請求內快取。
 /// </summary>
-public sealed class FieldLocks(ISharedMasterRepository shared)
+public sealed class FieldLocks(ISharedMasterRepository shared, GrantEpoch epoch)
 {
+    private (int, int)? _seen;
     private static readonly IReadOnlyDictionary<long, FieldLock> None = new Dictionary<long, FieldLock>();
     private readonly Dictionary<long, IReadOnlyDictionary<long, FieldLock>> _cache = new();
 
@@ -26,6 +27,7 @@ public sealed class FieldLocks(ISharedMasterRepository shared)
 
     public async Task<IReadOnlyDictionary<long, FieldLock>> FrozenAsync(long moduleId, CancellationToken ct)
     {
+        if (epoch.Moved(ref _seen)) _cache.Clear();
         if (_cache.TryGetValue(moduleId, out var hit)) return hit;
         var locks = (await shared.ListContributedFieldsAsync(moduleId, ct)).Where(c => c.AppStatus != AppStatus.Open)
             .GroupBy(c => c.FieldId).ToDictionary(g => g.Key, g => new FieldLock(g.First().AppKey, g.First().AppName));

@@ -44,19 +44,32 @@ public sealed class RollupSourceBatch
 }
 
 /// <remarks>
-/// scoped：同一個 request 內記住來源模組（以來源參照欄位為鍵）、來源模組的原始權限輸入（以使用者與來源模組為鍵）與使用者清單，
+/// scoped：同一個 request 內（<see cref="GrantEpoch"/>）記住來源模組（以來源參照欄位為鍵）、來源模組的原始權限輸入（以使用者與來源模組為鍵）與使用者清單，
 /// 重複算同一模組不再重查（#83）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
 /// </remarks>
 public sealed class RollupSourceMasks(
     IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry,
-    Dynamic.PlanService.PlanCatalog plans)
+    Dynamic.PlanService.PlanCatalog plans, GrantEpoch epoch)
 {
+    private (int, int)? _seen;
     private readonly Dictionary<long, Module?> _sources = [];
     private readonly Dictionary<string, Module?> _parents = [];
     private readonly Dictionary<string, bool> _programs = [];
     private readonly Dictionary<string, Dynamic.PlanService.PlanLogFields?> _planLogs = [];
     private readonly Dictionary<(long ModuleId, string UserId), PermissionInputs?> _inputs = [];
     private HashSet<string>? _userIds;
+
+    /// <summary>換了請求就全部重讀（#638）。</summary>
+    private void Sync()
+    {
+        if (!epoch.Moved(ref _seen)) return;
+        _sources.Clear();
+        _parents.Clear();
+        _programs.Clear();
+        _planLogs.Clear();
+        _inputs.Clear();
+        _userIds = null;
+    }
 
     // 全部彙總都要看來源讀取權（#156），含沒有加總對象也沒有條件的筆數彙總
     private static List<Field> NeedingRollups(Module module) => module.Blocks.SelectMany(b => b.Fields)
@@ -66,6 +79,7 @@ public sealed class RollupSourceMasks(
     /// <summary>為一批使用者預載該模組彙總要用的來源資料（與 <see cref="LoadAsync"/> 的判斷同一組條件）。</summary>
     public async Task<RollupSourceBatch> PrepareAsync(Module module, IReadOnlyCollection<string> userIds, CancellationToken ct)
     {
+        Sync();
         var batch = new RollupSourceBatch();
         var loadedInputs = new HashSet<long>();
         foreach (var f in NeedingRollups(module))
@@ -106,6 +120,7 @@ public sealed class RollupSourceMasks(
     public async Task<(bool Ok, RollupSourceMask? Mask)> LoadAsync(Module module, PermissionInputs inputs, string userId, CancellationToken ct,
         RollupSourceBatch? batch = null, bool approvalGrant = false, Module? root = null)
     {
+        Sync();
         var grant = root ?? module;
         if (inputs.User.IsSystemAdmin && !inputs.AiMasked) return (true, null);
         var rollups = NeedingRollups(module);

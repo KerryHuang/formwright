@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddMediatR(cfg =>
         {
             cfg.RegisterServicesFromAssembly(assembly);
+            cfg.AddOpenBehavior(typeof(GrantEpochBehavior<,>));
             cfg.AddOpenBehavior(typeof(DesignerAccessBehavior<,>));
             cfg.AddOpenBehavior(typeof(SystemAdminBehavior<,>));
             // 在系統管理員之後：同時宣告兩者的請求先被「不是系統管理員」擋下，訊息才不會誤導成去要權限設定（T4）
@@ -82,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.PolicyService.IPolicyChangeHook, Dynamic.RecordService.TimeZoneChangeHook>();
         // 沒有部署出廠值時用空的；WebAPI 之後註冊讀部署設定檔的實例會蓋過它
         services.TryAddSingleton(Dynamic.PolicyService.PolicyEnvironmentDefaults.Empty);
+        services.AddScoped<GrantEpoch>();
         services.AddScoped<FieldLocks>();
         services.AddScoped<IDynamicAccessGuard, DynamicAccessGuard>();
         services.AddScoped<ConditionViewerSource>();

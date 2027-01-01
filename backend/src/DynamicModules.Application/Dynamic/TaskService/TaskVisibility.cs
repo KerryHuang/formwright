@@ -13,12 +13,13 @@ namespace DynamicModules.Application.Dynamic.TaskService;
 
 /// <summary>
 /// 算出一位使用者的任務可見條件（看板設計 §4.4）：部屬名單（政策 task.supervisorScope 關閉時不載入組織）與各可讀模組的資料範圍。
-/// 同一個請求內依使用者快取；讀不到就當成沒有（fail closed）。一個 scope 跑多個請求時（Demo 產生器、測試），
-/// 每個請求之間要呼叫 <see cref="Reset"/>（<c>DemoStructure.ResetPerRequestState</c> 會呼叫）。
+/// 同一個請求內（<see cref="GrantEpoch"/>）依使用者快取；讀不到就當成沒有（fail closed）。一個請求裡再分成多次操作時（Demo 產生器），
+/// 每次之間呼叫 <see cref="Reset"/>（<c>DemoStructure.ResetPerRequestState</c> 會呼叫）。
 /// </summary>
 public sealed class TaskVisibilityService(ICurrentUser user, IPolicyReader policies, OrgSnapshotLoader org,
-    IPermissionRepository permissions, IModuleRepository modules, IDynamicAccessGuard guard)
+    IPermissionRepository permissions, IModuleRepository modules, IDynamicAccessGuard guard, GrantEpoch epoch)
 {
+    private (int, int)? _seen;
     private readonly Dictionary<string, IReadOnlySet<string>> _subordinates = [];
     private readonly Dictionary<string, TaskVisibility> _visibility = [];
 
@@ -32,6 +33,7 @@ public sealed class TaskVisibilityService(ICurrentUser user, IPolicyReader polic
     /// <summary>目前使用者的部屬名單；政策關閉或沒有部屬時是空集合。</summary>
     public async Task<IReadOnlySet<string>> SubordinatesAsync(CancellationToken ct)
     {
+        if (epoch.Moved(ref _seen)) Reset();
         var me = user.UserId;
         if (_subordinates.TryGetValue(me, out var cached)) return cached;
         IReadOnlySet<string> result = new HashSet<string>();
@@ -46,6 +48,7 @@ public sealed class TaskVisibilityService(ICurrentUser user, IPolicyReader polic
 
     public async Task<TaskVisibility> ForCurrentUserAsync(CancellationToken ct)
     {
+        if (epoch.Moved(ref _seen)) Reset();
         var me = user.UserId;
         if (_visibility.TryGetValue(me, out var cached)) return cached;
         var admin = await permissions.GetUserAsync(me, ct) is { IsActive: true, IsSystemAdmin: true };

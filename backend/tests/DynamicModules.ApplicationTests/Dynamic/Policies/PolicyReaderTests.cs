@@ -229,7 +229,8 @@ public class PolicyReaderEnvironmentInvalidTests : DesignerTestBase
         var env = new PolicyEnvironmentDefaults(new Dictionary<string, string> { [Def.Code] = "abc" });
         var reader = new PolicyReader(Svc<ISystemSettingRepository>(), Svc<IModulePolicyRepository>(), env,
             new PolicyOptionSource(Svc<DynamicModules.Application.Common.LocaleRegistry>()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<PolicyReader>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PolicyReader>.Instance,
+            Svc<DynamicModules.Application.Common.Security.GrantEpoch>());
         (await reader.IntAsync(Def, null, default)).Should().Be(20);
         PolicyJson.System(Def, await reader.ResolveAsync(Def, null, default), Def.Options).Should().NotBeNull();
     }
@@ -309,7 +310,8 @@ public class PolicyReaderFallbackMatrixTests : DesignerTestBase
             : PolicyEnvironmentDefaults.Empty;
         var reader = new PolicyReader(Svc<ISystemSettingRepository>(), Svc<IModulePolicyRepository>(), env,
             new PolicyOptionSource(Svc<DynamicModules.Application.Common.LocaleRegistry>()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<PolicyReader>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PolicyReader>.Instance,
+            Svc<DynamicModules.Application.Common.Security.GrantEpoch>());
 
         (await reader.ResolveAsync(Def, moduleId, default)).Should().Be(new PolicyResolution(factory, system, overrideValue, effective));
         (await reader.IntAsync(Def, moduleId, default)).Should().Be(int.Parse(effective));

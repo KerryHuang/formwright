@@ -13,18 +13,18 @@ namespace DynamicModules.Application.Common.Visibility;
 /// </summary>
 public sealed class RecipientGates(
     IModuleRepository modules, IRecordRepository records, IPermissionRepository permissions, IProgramRepository programs, IAppRepository apps,
-    FieldLocks locks, FieldTypeRegistry registry, PlanCatalog plans, PlanReadMask planMask)
+    FieldLocks locks, FieldTypeRegistry registry, PlanCatalog plans, PlanReadMask planMask, GrantEpoch epoch)
 {
     /// <returns>收件人代號 → 他的關卡與守衛。</returns>
     public Func<string, (IRecordGate Gate, IDynamicAccessGuard Guard)> Open(IReadOnlyCollection<string> userIds)
     {
         var inputs = new BatchedPermissions(permissions, userIds);
         var active = new CachedPrograms(programs);
-        var sources = new RollupSourceMasks(inputs, modules, active, registry, plans);
+        var sources = new RollupSourceMasks(inputs, modules, active, registry, plans, epoch);
         return userId =>
         {
             var user = new Recipient(userId);
-            var guard = new DynamicAccessGuard(user, active, inputs, new SystemIdentity(), locks, sources, modules, records, apps, planMask);
+            var guard = new DynamicAccessGuard(user, active, inputs, new SystemIdentity(), locks, sources, modules, records, apps, planMask, epoch);
             return (new RecordGate(modules, records, guard, ReaderContext.Of(user)), guard);
         };
     }

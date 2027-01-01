@@ -28,7 +28,8 @@ public sealed class LocaleWorldReader(ILocaleRepository locales, ILocalePackRepo
         var rows = await packs.ListCurrentAsync(ct);
         var overlays = LocaleRegistry.OverlaysFrom(rows, installed, logger);
         var reader = new PolicyReader(settings, overrides, env,
-            new PolicyOptionSource(new FixedInstalledLocales(installed.Select(i => i.Code).ToArray())), logger);
+            new PolicyOptionSource(new FixedInstalledLocales(installed.Select(i => i.Code).ToArray())), logger,
+            new Common.Security.GrantEpoch(new Common.WriteJournal()));   // 只在這次讀取內用
         var world = new LocaleWorld(installed, overlays,
             await reader.ChoiceAsync(PolicyCatalog.LocaleDefault, null, ct),
             await reader.ListAsync(PolicyCatalog.LocaleEnabled, null, ct),
