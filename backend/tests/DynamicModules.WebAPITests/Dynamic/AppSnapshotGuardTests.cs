@@ -166,6 +166,76 @@ public sealed class AppSnapshotGuardTests
         app.SnapshotState.Broken.Should().BeTrue("巢狀呼叫直接真開並讓主機脫離快照");
     }
 
+    // ---- #603：固定時鐘的主機、rig 的開啟前置寫入、會計 rig ----
+
+    private static readonly DateTime Instant = new(2026, 12, 16, 10, 0, 0);
+
+    /// <summary>用一個新主機跑一步假的開啟動作，回傳它是不是真的跑了 <c>real</c>（false＝用了快照）。</summary>
+    private static async Task<bool> RanRealAsync(string key, DateTime? fixedAt)
+    {
+        using var app = new TestApp();
+        app.Clock.Fixed = fixedAt;
+        var ran = false;
+        await AppSnapshots.StepAsync(app.AsUser(), key, _ => { ran = true; return Task.FromResult(new[] { "{}" }); });
+        return ran;
+    }
+
+    [Fact]
+    public async Task T603_1_FixedClockHost_ReusesTheSnapshotOfTheSameInstantOnly()
+    {
+        var key = "guard-clock-" + Guid.NewGuid().ToString("N");
+
+        (await RanRealAsync(key, Instant)).Should().BeTrue("第一個固定在這個時間的主機真的開");
+        (await RanRealAsync(key, Instant)).Should().BeFalse("同一個固定時間直接用快照");
+        (await RanRealAsync(key, Instant.AddDays(1))).Should().BeTrue("固定時間不同，開啟寫進去的日期可能不同，不能共用");
+        (await RanRealAsync(key, null)).Should().BeTrue("真實時間的主機也不能拿固定時間的快照");
+    }
+
+    [Fact]
+    public async Task T603_1_HostStartedUnderAnotherClock_DoesNotShareTheSnapshot()
+    {
+        var key = "guard-startclock-" + Guid.NewGuid().ToString("N");
+        (await RanRealAsync(key, Instant)).Should().BeTrue();
+
+        using var app = new TestApp();
+        var admin = app.AsUser();          // 以真實時間啟動，啟動種子的內容屬於真實時間
+        app.Clock.Fixed = Instant;
+        var ran = false;
+        await AppSnapshots.StepAsync(admin, key, _ => { ran = true; return Task.FromResult(new[] { "{}" }); });
+
+        ran.Should().BeTrue("啟動時的時鐘不同，不能換成另一種起點的資料庫");
+    }
+
+    [Fact]
+    public async Task T603_2_HostsRestoredFromOneSnapshot_DoNotSeeEachOthersWrites()
+    {
+        static async Task<TestApp> OpenedAsync()
+        {
+            var app = new TestApp();
+            app.Clock.Fixed = Instant;
+            await AppSnapshots.OpenPackageAsync(app.AsUser(), Url, Body);
+            app.SnapshotState.Broken.Should().BeFalse("固定時鐘的預設主機走快照路徑");
+            return app;
+        }
+        static List<string> Names(TestApp app)
+        {
+            using var scope = app.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppUser>().AsNoTracking()
+                .Where(u => u.MustChangePassword).Select(u => u.UserId).ToList();
+        }
+
+        using var first = await OpenedAsync();
+        using var second = await OpenedAsync();
+        using (var scope = second.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppUser>()
+                .Where(u => u.UserId == "sales01").ExecuteUpdateAsync(s => s.SetProperty(u => u.MustChangePassword, true));
+        using var third = await OpenedAsync();
+
+        Names(second).Should().Equal("sales01");
+        Names(first).Should().BeEmpty("別的主機的寫入不能出現在這裡");
+        Names(third).Should().BeEmpty("之後還原的主機拿到的是乾淨的快照");
+    }
+
     private static async Task NextHostMustRunRealAsync(string key)
     {
         using var second = new TestApp();

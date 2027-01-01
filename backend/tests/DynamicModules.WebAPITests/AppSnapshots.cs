@@ -13,7 +13,9 @@ namespace DynamicModules.WebAPITests;
 /// CI 有爭用時約三倍），而開啟只寫資料庫：不碰檔案、不改任何 singleton 快取（盤點見 docs/ai/testing.md「應用程式快照」）。
 /// 所以同一串開啟動作在行程內第一次真的經 HTTP 做，做完把資料庫複製成快照；之後同樣的開啟動作直接把資料庫換成快照，不再經 HTTP。
 /// <list type="bullet">
-/// <item>鍵＝這個主機到目前為止的「開啟動作序列」（每步是動作名稱＋請求內容），所以先開銷售再開庫存和反過來是兩份快照。</item>
+/// <item>鍵＝這個主機到目前為止的「開啟動作序列」（每步是動作名稱＋請求內容），所以先開銷售再開庫存和反過來是兩份快照。
+/// 每一步的鍵還帶啟動時與當下的固定時鐘值（#603）：開啟寫進資料庫的日期跟著時鐘走，時間不同的主機不共用。</item>
+/// <item>快照只活在這個測試行程裡，每次執行重建；程式或內建套件改了不會拿到舊的。</item>
 /// <item>fail closed：只有同時成立才套用——主機是預設樣貌（<see cref="TestApp.SnapshotShaped"/>）；主機啟動後除了快照自己的開啟請求沒有任何寫入
 /// （<see cref="TestApp.ForeignWriteMark"/>，計非 GET 請求與所有經 EF 送出的非純讀命令，含 ExecuteUpdate／ExecuteDelete／raw SQL）；
 /// 這一次呼叫的 client 只帶 <c>X-User: admin</c>（沒有語系或其他標頭）。否則照舊真的開，並讓這個主機之後都不再用快照（<see cref="HostState.Broken"/>）。
@@ -22,7 +24,7 @@ namespace DynamicModules.WebAPITests;
 /// <item>測試需要的回應內容（模組鍵、id）隨快照保存，還原時回傳同樣的 JSON；資料庫內的 id 與真的開一次相同，因為起點是同一份範本。</item>
 /// </list>
 /// 開啟流程本身仍由 <see cref="AppSnapshots"/> 沒介入的測試涵蓋：每把鍵的第一個測試真的經 HTTP 開；另外 AppsApiTests、SharedMasterOpenTests、
-/// AppUpgrade* 與用 <c>new TestApp(...)</c> 加設定、固定時鐘、攔截器的類別都不經快照。
+/// AppUpgrade* 與用 <c>new TestApp(...)</c> 加設定、服務替換、攔截器的類別都不經快照。
 /// </summary>
 internal static class AppSnapshots
 {
@@ -34,6 +36,8 @@ internal static class AppSnapshots
     {
         public string Chain = "";
         public bool Broken;
+        /// <summary>這個主機被快照還原的次數（守衛測試用來分辨「用了快照」和「真的開」）。</summary>
+        public int Restores = 0;
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
 
@@ -87,7 +91,7 @@ internal static class AppSnapshots
         try
         {
             if (!IsPlainAdmin(admin) || !Usable(app)) return Parse(await RealAsync(app, admin, real));
-            var chain = state.Chain + "\n" + key;
+            var chain = state.Chain + "\n" + app.SnapshotClockKey + key;
             var mine = new TaskCompletionSource<Stored?>(TaskCreationOptions.RunContinuationsAsynchronously);
             if (!Cache.TryAdd(chain, mine))
             {
@@ -97,6 +101,7 @@ internal static class AppSnapshots
                 {
                     await app.RestoreSnapshotAsync(stored);
                     state.Chain = chain;
+                    state.Restores++;
                     Interlocked.Increment(ref _hits);
                     return Parse(stored.Json);
                 }
