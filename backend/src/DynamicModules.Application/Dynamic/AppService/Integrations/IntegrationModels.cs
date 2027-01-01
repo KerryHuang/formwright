@@ -183,6 +183,7 @@ public static class IntegrationDeclarations
         try
         {
             if (raw.Deserialize<AppIntegrationDecl>(AppJson.StrictOptions) is not { } decl) return null;
+            if (decl.PlanOutputs is not null) decl = decl with { PlanOutputs = PlanService.PlanDeclarations.Stored(decl.PlanOutputs) };
             return !DropsNull($"[{raw.GetRawText()}]", ToJson([decl])) && AppPackageValidator.DeclarationError(decl) is null ? decl : null;
         }
         // 規則函式不該丟例外（IntegrationRegistryMutationTests 直接打它把關）；這裡是最後一道：讀不懂的內容一律當成不可信，不讓一筆壞資料變成 500

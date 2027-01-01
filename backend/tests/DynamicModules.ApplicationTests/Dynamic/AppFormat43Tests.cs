@@ -122,6 +122,10 @@ public class AppFormat43Tests : IDisposable
         { "origin-not-reference", "origin", true },
         { "origin-no-integration", "origin", true },
         { "origin-other-module", "origin 指向同一個模組", true },
+        { "date-self", "date", true },                           // $parent.$id 是單據本身，不是日期
+        { "structure-no-module", "explode.structure", false },
+        { "structure-null-output", "explode.structure", false },
+        { "structure-null-item", "structures", false },
         { "per-subject-with-lines", "outputs[workorder]", false },
         { "per-subject-no-qty", "$qty", true },
         { "per-subject-subject-optional", "$subject", true },     // 必要的帶值標了整合：夥伴沒開就少帶，執行時才發現
@@ -163,6 +167,10 @@ public class AppFormat43Tests : IDisposable
             case "date-on-supply": plan["supply"]![3]!["date"] = new JsonArray("workorder.dueDate"); break;
             case "date-not-date": materials["date"] = new JsonArray("$parent.no"); break;
             case "date-unknown": materials["date"] = new JsonArray("$parent.nope"); break;
+            case "date-self": materials["date"] = new JsonArray("$parent.$id"); break;
+            case "structure-no-module": p["structures"]![0]!.AsObject().Remove("module"); break;
+            case "structure-null-output": p["structures"]![0]!["output"] = null; break;
+            case "structure-null-item": p["structures"]!.AsArray().Insert(0, null); break;
             case "origin-not-reference": materials["origin"] = JsonNode.Parse("""[ { "field": "$parent.no" } ]"""); break;
             case "origin-no-integration": materials["origin"] = JsonNode.Parse("""[ { "field": "$parent.order" } ]"""); break;
             case "origin-other-module": materials["origin"] = JsonNode.Parse("""[ { "field": "wo-material.item" } ]"""); break;
@@ -354,12 +362,31 @@ public class AppFormat43Tests : IDisposable
             Print(g => Output(g).Remove("overflow")), Print(g => Output(g).Remove("when")), Print(g => Output(g)["lineSet"]!.AsArray().RemoveAt(3)),
             Print(g => g.Remove("planOutputs")), Print(g => { var o = Output(g).DeepClone(); o["code"] = "more"; g["planOutputs"]!.AsArray().Add(o); }),
         }.Should().NotContain(original).And.OnlyHaveUniqueItems();
+        // 產出依宣告順序挑第一個成立的：同樣兩個產出對調順序，開出來的單據就不同；整合之間也一樣
+        string Two(bool swapped) => Print(g => { var o = Output(g).DeepClone(); o["code"] = "more"; g["planOutputs"]!.AsArray().Insert(swapped ? 0 : 1, o); });
+        Two(true).Should().NotBe(Two(false));
+        string Groups(bool swapped) => Print(g =>
+        {
+            var more = g.DeepClone().AsObject();
+            (more["code"], more["planOutputs"]![0]!["code"]) = ("more", "more");
+            var all = g.Parent!.AsArray();
+            all.Insert(swapped ? 0 : all.Count, more);
+        });
+        Groups(true).Should().NotBe(Groups(false));
     }
 
     /// <summary>說明網址由套件提供、畫面直接做成連結：只收 https，其他協定（javascript: 等）與相對路徑一律退回。</summary>
     [Theory]
     [InlineData("https://example.com/manual#mrp", true)]
+    [InlineData("https://example.com", true)]
+    [InlineData("https://example.com:8443/a?b=c", true)]
     [InlineData("http://example.com", false)]
+    [InlineData("https://", false)]
+    [InlineData("https:///manual", false)]
+    [InlineData("https://?a=b", false)]
+    [InlineData("https://#mrp", false)]
+    [InlineData("https://exa mple.com", false)]
+    [InlineData("https://example.com/a b", false)]
     [InlineData("javascript:alert(1)", false)]
     [InlineData("/manual", false)]
     [InlineData("", false)]
@@ -391,6 +418,7 @@ public class AppFormat43Tests : IDisposable
     [InlineData("production", "\"subject\": \"purchase/po-line.item\"", "\"subject\": \"purchase/po-line.itemName\"", "purchase/po-line.itemName 不是指向 item/item 的參照")]
     [InlineData("production", "\"qty\": \"sales/order-line.openStockQty\"", "\"qty\": \"sales/order-line.itemName\"", "sales/order-line.itemName 不是數字")]
     [InlineData("production", "\"sales/order-line.dueDate\"", "\"sales/order-line.itemName\"", "sales/order-line.itemName 不是日期")]
+    [InlineData("production", "\"sales/order-line.dueDate\"", "\"$parent.$id\"", "plans[prod-mrp].demand[orders].date: $parent.$id")]
     [InlineData("production", "\"field\": \"$parent.$id\"", "\"field\": \"sales/order-line.item\"", "sales/order-line.item 不是指向 sales/order 的參照")]
     public void Catalog_checks_partner_symbols(string app, string from, string to, string expected)
     {
@@ -400,5 +428,63 @@ public class AppFormat43Tests : IDisposable
         File.WriteAllText(path, File.ReadAllText(path).Replace(from, to));
         var act = () => AppCatalog.Load(_dir);
         act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(expected);
+    }
+
+    /// <summary>來源的數量靠索引加總：沒有索引的欄位，匯入（自己的模組）與內建目錄（夥伴的模組）都在裝進去之前就擋。</summary>
+    [Fact]
+    public void Source_quantity_must_be_indexed()
+    {
+        static void Unindex(JsonNode p, string module, string field)
+        {
+            var config = Field(p, module, field)["config"]!.AsObject();
+            (config["isFilterable"], config["isSortable"]) = (false, false);
+        }
+        foreach (var (module, field) in new[] { ("wo-material", "openQty"), ("workorder", "openOutputQty") })
+        {
+            var p = Load();
+            Unindex(p, module, field);
+            Errors(p).Should().ContainSingle(e => e.Contains($"{module}.{field}") && e.Contains("篩選或排序"));
+        }
+        foreach (var file in Directory.GetFiles(Apps, "*.app.json")) File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));
+        foreach (var (app, module) in new[] { ("sales", "order-line"), ("purchase", "po-line") })
+        {
+            var path = Path.Combine(_dir, $"{app}.app.json");
+            var original = File.ReadAllText(path);
+            var p = JsonNode.Parse(original)!;
+            Unindex(p, module, "openStockQty");
+            File.WriteAllText(path, p.ToJsonString());
+            FluentActions.Invoking(() => AppCatalog.Load(_dir)).Should().Throw<InvalidOperationException>().Which.Message.Should().Contain($"{module}.openStockQty").And.Contain("篩選或排序");
+            File.WriteAllText(path, original);
+        }
+        AppCatalog.Load(_dir);
+    }
+
+    /// <summary>
+    /// 來源記錄不一定是列的表頭：普通參照看它實際指向哪裡，全部和帶值目標同一個模組就合法，匯入與內建目錄都收；
+    /// 有一個來源指到別處就拒絕，不管是自己的還是夥伴的列。
+    /// </summary>
+    [Theory]
+    [InlineData("sales/order-line.item", "wo-material.item", true)]
+    [InlineData("$parent.$id", "wo-material.item", false)]
+    [InlineData("sales/order-line.unit", "wo-material.item", false)]
+    [InlineData("sales/order-line.item", "wo-material.unit", false)]
+    public void Origin_compares_actual_targets(string orders, string materials, bool ok)
+    {
+        foreach (var file in Directory.GetFiles(Apps, "*.app.json")) File.Copy(file, Path.Combine(_dir, Path.GetFileName(file)));
+        var p = Load();
+        var source = Field(p, "workorder", "item").DeepClone();
+        source["code"] = "sourceItem";
+        ByCode(p["modules"], "workorder")["blocks"]![0]!["fields"]!.AsArray().Add(source);
+        JsonArray Origin(string field) => new(new JsonObject { ["field"] = field });
+        (Plan(p)["demand"]![0]!["origin"], Plan(p)["demand"]![1]!["origin"]) = (Origin(orders), Origin(materials));
+        var to = Plan(p)["outputs"]![0]!["set"]!.AsArray().OfType<JsonObject>().Single(x => (string?)x["from"] == "$origin");
+        to["to"] = "workorder.sourceItem";
+        to.Remove("integration");
+        // 匯入時看不到夥伴的欄位，只擋得了自己的那一列
+        (Errors(p).Count == 0).Should().Be(ok || materials == "wo-material.item", string.Join("；", Errors(p)));
+        File.WriteAllText(Path.Combine(_dir, "production.app.json"), p.ToJsonString());
+        var load = FluentActions.Invoking(() => AppCatalog.Load(_dir));
+        if (ok) load.Should().NotThrow();
+        else load.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain(materials == "wo-material.item" ? "item/item" : "outputs[workorder].set.to");
     }
 }

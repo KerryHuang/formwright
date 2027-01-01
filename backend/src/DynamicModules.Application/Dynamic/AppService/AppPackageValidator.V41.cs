@@ -44,7 +44,7 @@ public static partial class AppPackageValidator
             CheckAllLocales(plan.Name, $"{at}.name", errors, p.FormatVersion);
             if (plan.Action is not null) CheckAllLocales(plan.Action, $"{at}.action", errors, p.FormatVersion);
             if (plan.Hint is not null) CheckAllLocales(plan.Hint, $"{at}.hint", errors, p.FormatVersion);
-            if (plan.Guide is not null && !(Uri.TryCreate(plan.Guide, UriKind.Absolute, out var guide) && guide.Scheme == Uri.UriSchemeHttps))
+            if (plan.Guide is not null && !GuidePattern().IsMatch(plan.Guide))
                 Keyed(errors, refs, MessageText.PlanGuideUrl, $"{at}.guide");
             if (plan.Kind != PlanKinds.Reorder && !(plan.Kind == PlanKinds.Net && p.FormatVersion >= NetPlanFormatVersion))
                 errors.Add($"{at}.kind: 只能是 {PlanKinds.Reorder}{(p.FormatVersion >= NetPlanFormatVersion ? $" 或 {PlanKinds.Net}" : "")}");
@@ -199,7 +199,8 @@ public static partial class AppPackageValidator
                 if (!CodePattern().IsMatch(s.Code ?? "") || !seen.Add(s.Code!)) errors.Add($"{at}.{key}.code: 代號格式不對或重複");
                 var integration = s.Integration is null ? null : p.Integrations.FirstOrDefault(g => g.Code == s.Integration);
                 if (s.Integration is not null && integration is null) errors.Add($"{at}.{key}.integration: 沒有整合 {s.Integration}");
-                DatesAndOrigins(s, key, list == "demand");
+                var found = new Dictionary<string, TemplateField?>(StringComparer.Ordinal);
+                DatesAndOrigins(s, key, list == "demand", found);
                 if (s.Balance is not null)
                 {
                     if (list == "demand") Keyed(errors, refs, MessageText.PlanKeyWrongKind, $"{at}.{key}.balance", "supply");
@@ -216,12 +217,11 @@ public static partial class AppPackageValidator
                     continue;
                 }
                 if (s.Measure is not null) errors.Add($"{at}.{key}.measure: 只能和 balance 一起寫");
-                if (PartnerSource(s, key, integration)) continue;
+                if (PartnerSource(s, key, integration)) { SourceFaults(s, key, found); continue; }
                 if (s.Module is null || !own.Contains(s.Module)) { errors.Add($"{at}.{key}.module: 要是本積木包的模組"); continue; }
-                RefersTo(On(s.Subject, s.Module, $"{key}.subject"), Subject, $"{key}.subject");
-                var qty = On(s.Qty, s.Module, $"{key}.qty");
-                Numeric(qty, $"{key}.qty");
-                if (qty is not null && !Flag(qty, "isFilterable") && !Flag(qty, "isSortable")) errors.Add($"{at}.{key}.qty: 靠索引加總，isFilterable 或 isSortable 至少要開一個");
+                if (On(s.Subject, s.Module, $"{key}.subject") is { } of) found[s.Subject!] = of;
+                if (On(s.Qty, s.Module, $"{key}.qty") is { } qty) found[s.Qty!] = qty;
+                SourceFaults(s, key, found);
                 if (s.HeaderStates is not { Count: > 0 } states) { errors.Add($"{at}.{key}.headerStates: 至少一個狀態"); continue; }
                 var header = parents.GetValueOrDefault(s.Module, s.Module);
                 var holders = p.Modules.First(m => m.Code == header).Blocks.SelectMany(b => b.Fields)

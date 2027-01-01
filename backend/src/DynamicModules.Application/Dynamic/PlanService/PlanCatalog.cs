@@ -262,9 +262,10 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         /// <summary>帶值兩邊同型別；參照還要指向同一個模組或實體。</summary>
         public static bool Same(Field a, Field b) => a.Type == b.Type && (a.Type != FieldType.Reference || a.Config.RefTarget == b.Config.RefTarget);
 
-        /// <summary>來源記錄：全部需求都指向 <paramref name="to"/> 指的那個模組，不然 Id 會寫到別的模組去。</summary>
+        /// <summary>來源記錄：全部需求都指向 <paramref name="to"/> 指的那個模組。</summary>
         public static bool Origin(Field to, IReadOnlyList<PlanSource> demand) =>
-            TargetOf(to) is { } target && demand.SelectMany(d => d.Origins.Select(o => o.Field is null ? d.Header!.Key : TargetOf(o.Field))).All(k => k == target);
+            PlanSourceCheck.SameOrigin(TargetOf(to), demand.SelectMany(d => d.Origins.Select(o => o.Field is null ? d.Header!.Key : TargetOf(o.Field))));
+        public static PlanFieldView View(Field f) => new(TargetOf(f), f.Type == FieldType.Date, Numeric(f), RecordService.RecordIndexer.ShouldIndex(f));
     }
 
     private static async Task<PlanOutputDef> OutputAsync(
@@ -273,6 +274,8 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
         var target = await s.ModuleAsync(o.Target, ct);
         var lines = o.Lines is null ? null : await s.ModuleAsync(o.Lines, ct);
         Shape.Is(!o.Target.Contains('/') && ModuleRelations.ParentKeyOf(target) is null && (lines is null || ModuleRelations.ParentKeyOf(lines) == target.Key), target);
+        // 對象、數量、單位不能跟著整合有時帶、有時不帶；舊版存下的宣告可能有，不等整合關掉才發現
+        Shape.Is(!(o.Set ?? []).Concat(o.LineSet ?? []).Any(v => v.Integration is not null && (v.From is PlanValues.Subject or PlanValues.Qty || v.From == PlanValues.Unit && o.Unit is not null)), target);
         var unit = o.Unit is null ? null : await UnitAsync(s, o.Unit, subjectModule, ct);
         async Task<List<PlanSetField>> SetAsync(IEnumerable<AppPlanSet> items, Module on)
         {
@@ -349,12 +352,20 @@ public class PlanCatalog(IAppRepository apps, IModuleRepository modules, IPlanRe
             Shape.Is(Shape.On(field, onHeader ? header : module), module);
             return new PlanRowField(field, onHeader && parent is not null);
         }
-        var (dates, origins) = (new List<PlanRowField>(), new List<PlanRowField>());
-        foreach (var d in x.Date ?? []) if (await RowFieldAsync(d, null) is { } f) dates.Add(f);
-        foreach (var o in x.Origin ?? []) if (await RowFieldAsync(o.Field, o.Integration) is { } f) origins.Add(f);
+        var (dates, origins, views) = (new List<PlanRowField>(), new List<PlanRowField>(), new Dictionary<string, PlanFieldView>(StringComparer.Ordinal));
+        void Add(List<PlanRowField> to, string symbol, PlanRowField? f)
+        {
+            if (f is null) return;
+            to.Add(f);
+            if (f.Field is not null) views[symbol] = Shape.View(f.Field);
+        }
+        foreach (var d in x.Date ?? []) Add(dates, d, await RowFieldAsync(d, null));
+        foreach (var o in x.Origin ?? []) Add(origins, o.Field, await RowFieldAsync(o.Field, o.Integration));
         var (of, qty) = (await s.FieldAsync(x.Subject!, ct), await s.FieldAsync(x.Qty!, ct));
-        Shape.Is(Shape.On(of, module) && Shape.RefersTo(of, subject) && Shape.On(qty, module) && Shape.Numeric(qty)
-            && dates.All(d => d.Field!.Type == FieldType.Date) && origins.All(o => o.Field is null || Shape.TargetOf(o.Field) is not null), module);
+        (views[x.Subject!], views[x.Qty!]) = (Shape.View(of), Shape.View(qty));
+        // 沒有索引不是宣告失效，由 PlanSupplyReader.CheckAsync 指名重建索引
+        Shape.Is(Shape.On(of, module) && Shape.On(qty, module)
+            && PlanSourceCheck.Faults(x, subject.Key, symbol => views.GetValueOrDefault(symbol)).All(f => f.Fault == PlanSourceFault.QtyNotIndexed), module);
         return new PlanSource(x, partner, module, header, parent, of, qty, holder[0], states) { Dates = dates, Origins = origins };
     }
 

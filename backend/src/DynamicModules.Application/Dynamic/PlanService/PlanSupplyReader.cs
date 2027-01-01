@@ -27,6 +27,46 @@ public class PlanSupplyReader(
 {
     private const int Batch = 500;
 
+    /// <summary>
+    /// 欄位設定讓來源根本讀不了（數量沒有索引、餘額帳少了維度或對不到對象）：和資料無關，在回收確認與任何寫入之前就擋（D-116）。
+    /// 索引和記錄值對不對得上要看資料，仍在讀的時候核對。
+    /// </summary>
+    public async Task<ServiceResult?> CheckAsync(ResolvedPlan plan, CancellationToken ct)
+    {
+        foreach (var s in plan.Sources)
+        {
+            var module = s.Module!;
+            if (!s.IsBalance)
+            {
+                if (!Indexed(s)) return PlanMessages.IndexIncomplete(module.NameI18n);
+                continue;
+            }
+            if (await BalanceSetupAsync(plan, module, ct) is not { } setup) return PlanMessages.IndexIncomplete(module.NameI18n);
+            if (s.Decl.Measure != PlanMeasures.Available) continue;
+            try
+            {
+                if ((await calculator.SetupsOfBalanceAsync(module.Id, ct)).FirstOrDefault(a => a.AllocDims.Count <= setup.At) is { } short_) return PlanMessages.IndexIncomplete(short_.Allocation.NameI18n);
+            }
+            catch (AllocationIndexIncompleteException)
+            {
+                return PlanMessages.IndexIncomplete(module.NameI18n);
+            }
+        }
+        return null;
+    }
+
+    private static bool Indexed(PlanSource s) => RecordIndexer.ShouldIndex(s.Qty!) && RecordIndexer.ShouldIndex(s.Subject!);
+
+    /// <summary>餘額帳的定義、數量欄位、維度，以及哪一個維度是計畫的對象；少一樣回 null。</summary>
+    private async Task<(LedgerBalance Def, Field Qty, List<Field> Dims, int At)?> BalanceSetupAsync(ResolvedPlan plan, Module module, CancellationToken ct)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        if ((await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Balance is not { } def || !fields.TryGetValue(def.QtyFieldId, out var qty)
+            || !RecordIndexer.ShouldIndex(qty) || def.Dims.Any(d => !fields.ContainsKey(d))) return null;
+        var dims = def.Dims.Select(d => fields[d]).ToList();
+        return dims.FindIndex(d => d.Config.RefTarget?.Key == plan.Subject.Key) is var at and >= 0 ? (def, qty, dims, at) : null;
+    }
+
     public async Task<(PlanAmounts? Amounts, ServiceResult? Failure)> ReadAsync(ResolvedPlan plan, IReadOnlyList<PlanTraceNeed> needs, DateOnly date, CancellationToken ct)
     {
         var result = new List<PlanSupply>();
@@ -81,7 +121,7 @@ public class PlanSupplyReader(
 
     private async Task<(PlanSupply?, ServiceResult?)> DocumentsAsync(PlanSource s, CancellationToken ct)
     {
-        if (!RecordIndexer.ShouldIndex(s.Qty!) || !RecordIndexer.ShouldIndex(s.Subject!)) return (null, PlanMessages.IndexIncomplete(s.Module!.NameI18n));
+        if (!Indexed(s)) return (null, PlanMessages.IndexIncomplete(s.Module!.NameI18n));
         var sums = await plans.SumSourceAsync(QueryOf(s), ct);
         if (sums.Broken > 0) return (null, PlanMessages.IndexIncomplete(s.Module!.NameI18n));
         var amounts = new Dictionary<long, decimal>();
@@ -100,12 +140,7 @@ public class PlanSupplyReader(
         var module = s.Module!;
         try
         {
-            var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
-            if ((await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Balance is not { } def || !fields.TryGetValue(def.QtyFieldId, out var qty)
-                || !RecordIndexer.ShouldIndex(qty) || def.Dims.Any(d => !fields.ContainsKey(d))) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
-            var dims = def.Dims.Select(d => fields[d]).ToList();
-            var at = dims.FindIndex(d => d.Config.RefTarget?.Key == plan.Subject.Key);
-            if (at < 0) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
+            if (await BalanceSetupAsync(plan, module, ct) is not (var def, var qty, var dims, var at)) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
             if (await plans.CountIndexGapsAsync(module.Id, def.Dims, qty.Id, ScaledNumber.ScaleOf(qty), ct) > 0) return (null, PlanMessages.IndexIncomplete(module.NameI18n));
             var available = s.Decl.Measure == PlanMeasures.Available;
             // 不計入可用量的（例：不良品的位置、過期的批）現有量也不算；只有可用量才扣佔用

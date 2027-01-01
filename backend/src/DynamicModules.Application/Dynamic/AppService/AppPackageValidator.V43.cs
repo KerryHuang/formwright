@@ -13,6 +13,10 @@ namespace DynamicModules.Application.Dynamic.AppService;
 // 格式 43（s4p5，s4p 設計 §8.1、§10）：淨需求計畫 net 與整合的 planOutputs。42 以下帶了整份拒絕（AppJson）。
 public static partial class AppPackageValidator
 {
+    /// <summary>說明文件的網址：https、有主機、沒有空白；和 app.schema.json 的 guide 同一個格式。</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?([/?#][^\s]*)?\z")]
+    private static partial System.Text.RegularExpressions.Regex GuidePattern();
+
     public const int NetPlanFormatVersion = 43;
 
     /// <summary>
@@ -97,7 +101,8 @@ public static partial class AppPackageValidator
                 Keyed(errors, refs, MessageText.PlanStructureSubject, $"{at}.explode.structure", explode.Structure);
         }
 
-        private AppStructure? Structure => p.Structures?.FirstOrDefault(s => s.Code == plan.Explode?.Structure);
+        /// <summary>展開用的結構；缺模組或產出欄位的由結構自己的驗證指出，這裡當成沒有。</summary>
+        private AppStructure? Structure => p.Structures?.FirstOrDefault(s => s is { Module: not null, Output: not null } && s.Code == plan.Explode?.Structure);
 
         // ---- 來源 ----
 
@@ -114,7 +119,30 @@ public static partial class AppPackageValidator
             return true;
         }
 
-        private void DatesAndOrigins(AppPlanSource s, string key, bool demand)
+        /// <summary>欄位合不合用和內建目錄、執行前同一支（<see cref="PlanSourceCheck"/>）；<paramref name="found"/> 是找得到的欄位，找不到的已經另外報過。</summary>
+        private void SourceFaults(AppPlanSource s, string key, Dictionary<string, TemplateField?> found)
+        {
+            PlanFieldView? Find(string? symbol) => symbol is not null && found.GetValueOrDefault(symbol) is { } f ? View(f) : null;
+            foreach (var (fault, symbol) in PlanSourceCheck.Faults(s, Subject, Find))
+                errors.Add($"{at}.{key}." + fault switch
+                {
+                    PlanSourceFault.SubjectTarget => $"subject: 要是指向 {Subject} 的參照欄位",
+                    PlanSourceFault.QtyNotNumber => "qty: 要是數字欄位或結果是數字的公式",
+                    PlanSourceFault.QtyNotIndexed => $"qty: {symbol} 靠索引加總，要開啟篩選或排序（isFilterable、isSortable 至少一個）",
+                    PlanSourceFault.DateNotDate => $"date: {symbol} 欄位型別不對（要是 date）",
+                    _ => $"origin: {symbol} 欄位型別不對（要是 reference）",
+                });
+            // 夥伴的表頭看不到是哪一個
+            var header = s.Module is null || !own.Contains(s.Module) ? null : parents.GetValueOrDefault(s.Module);
+            _origins.AddRange(PlanSourceCheck.Origins(s, header, Find).Select(o => o.Target));
+        }
+
+        private static PlanFieldView View(TemplateField f) => new(TargetOf(f), f.Type == FieldType.Date,
+            f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency || f.Type == FieldType.Formula && TemplateService.TemplateGraph.ConfigString(f.Config, "resultType") == "number",
+            Flag(f, "isFilterable") || Flag(f, "isSortable"));
+
+        /// <summary>需求日與來源記錄清單的欄位找得到、是這一列或它的表頭的；找到的放進 <paramref name="found"/>。</summary>
+        private void DatesAndOrigins(AppPlanSource s, string key, bool demand, Dictionary<string, TemplateField?> found)
         {
             if (!demand)
             {
@@ -137,7 +165,7 @@ public static partial class AppPackageValidator
                 return OnAdded(symbol, s.Module ?? "", integration, $"{key}.{name}");
             }
             if (s.Date is { Count: 0 }) errors.Add($"{at}.{key}.date: 至少一個");
-            foreach (var symbol in s.Date ?? []) Type(Listed(symbol, "date", null), $"{key}.date", FieldType.Date);
+            foreach (var symbol in (s.Date ?? []).Where(x => x is not null && x != PlanParent.Self)) found[symbol] = Listed(symbol, "date", null);
             if (s.Origin is { Count: 0 }) errors.Add($"{at}.{key}.origin: 至少一個");
             foreach (var o in s.Origin ?? [])
             {
@@ -145,24 +173,19 @@ public static partial class AppPackageValidator
                 if (o.Field == PlanParent.Self)
                 {
                     if (!partner && header is null) errors.Add($"{at}.{key}.origin: 找不到欄位 {o.Field}");
-                    else _origins.Add(partner ? null : header);
                     continue;
                 }
-                if (Listed(o.Field, "origin", o.Integration) is not { } field) continue;
-                if (TargetOf(field) is { } target) _origins.Add(target);
-                else Type(field, $"{key}.origin", FieldType.Reference);
+                if (Listed(o.Field, "origin", o.Integration) is { } field) found[o.Field] = field;
             }
         }
 
-        /// <summary>來源記錄清單指到的模組；null 是夥伴的表頭（看不到是哪一個）。</summary>
-        private readonly HashSet<string?> _origins = [];
+        /// <summary>來源記錄清單指到的模組；null 是看不到（夥伴的欄位與表頭）。</summary>
+        private readonly List<string?> _origins = [];
 
         /// <summary>來源記錄全部要是同一個模組的，也就是帶值目標指向的那一個；不然 Id 會寫到別的模組去。</summary>
         private void OriginTarget(TemplateField? to, string key)
         {
-            if (to is null) return;
-            var target = TargetOf(to);
-            if (target is null || _origins.Any(o => o is not null && o != target)) Keyed(errors, refs, MessageText.PlanOriginTarget, $"{at}.{key}");
+            if (to is not null && !PlanSourceCheck.SameOrigin(TargetOf(to), _origins)) Keyed(errors, refs, MessageText.PlanOriginTarget, $"{at}.{key}");
         }
 
         /// <summary>模組自己的欄位，或指定的整合加上去的欄位（夥伴沒開時不存在，所以一定要標 integration）。</summary>

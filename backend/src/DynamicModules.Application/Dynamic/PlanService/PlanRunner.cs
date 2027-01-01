@@ -89,6 +89,7 @@ public class PlanRunner(
             if (missing.Count > 0) return (null, PlanMessages.Forbidden(missing));
             var needs = await availability.TraceNeedsAsync(plan, ct);
             if (await availability.CheckAsync(plan, needs, ct) is { } unavailable) return (null, unavailable);
+            if (await reader.CheckAsync(plan, ct) is { } unreadable) return (null, unreadable);
             // 先回收再計算：算的是回收後、產出前的狀態
             var recycled = 0;
             if (plan.Decl.Recycle == true)

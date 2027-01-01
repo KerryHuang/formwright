@@ -94,8 +94,21 @@ public static class AppCatalogChecks
 
         // 參照指到的模組一律寫成 應用程式/模組，兩邊才比得起來
         static string Full(AppPackageData app, string module) => module.Contains('/') ? module : $"{app.Manifest.Id}/{module}";
-        static bool Numeric((string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options) f) => f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency
-            || f.Type == FieldType.Formula && f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("resultType", out var r) && r.GetString() == "number";
+        static bool Flag(JsonElement config, string key) => config.ValueKind == JsonValueKind.Object && config.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+        static PlanFieldView View(AppPackageData app, (string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options) f) => new(
+            f.Type == FieldType.Reference && Target(app, f.Config) is { } to ? Full(app, to) : null, f.Type == FieldType.Date,
+            f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency
+                || f.Type == FieldType.Formula && f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("resultType", out var r) && r.GetString() == "number",
+            Flag(f.Config, "isFilterable") || Flag(f.Config, "isSortable"));
+        static string HeaderOf(AppPackageData app, string module) =>
+            FieldsOf(app, module).Select(f => Target(app, f.Config, detailOnly: true)).FirstOrDefault(t => t is not null) ?? module;
+        // 來源的欄位；symbol 是宣告的寫法（$parent. 是表頭的，其餘帶著模組）
+        static PlanFieldView? Find(AppPackageData app, string code, string? module, string symbol)
+        {
+            var onHeader = symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal);
+            var found = (onHeader ? FieldsOf(app, HeaderOf(app, code)).Where(f => f.Code == symbol[PlanParent.Prefix.Length..]) : FieldsOf(app, code).Where(f => $"{module}.{f.Code}" == symbol)).ToList();
+            return found.Count > 0 ? View(app, found[0]) : null;
+        }
 
         foreach (var owner in packages)
         {
@@ -107,7 +120,7 @@ public static class AppCatalogChecks
                     if (Partner(s.Module) is not { } source) continue;
                     if (source.App.Modules.All(m => m.Code != source.Code)) { yield return $"{prefix} 引用了夥伴沒有的模組：{s.Module}"; continue; }
                     var fields = FieldsOf(source.App, source.Code).ToList();
-                    var header = fields.Select(f => Target(source.App, f.Config, detailOnly: true)).FirstOrDefault(t => t is not null) ?? source.Code;
+                    var header = HeaderOf(source.App, source.Code);
                     foreach (var symbol in new[] { s.Subject, s.Qty }.Concat(s.Date ?? []).Concat((s.Origin ?? []).Select(o => o.Field)).OfType<string>().Where(x => x != PlanParent.Self))
                     {
                         var found = symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal)
@@ -116,20 +129,31 @@ public static class AppCatalogChecks
                         if (!found) yield return $"{prefix} 引用了夥伴沒有的欄位：{symbol}";
                     }
                     // 欄位在還不夠：用途、型別、指向的模組要和計畫自己的來源受同樣的檢查（D-116）
-                    (string Code, FieldType Type, JsonElement Config, List<TemplateOption> Options)? Of(string? symbol) =>
-                        symbol is null || symbol == PlanParent.Self ? null
-                        : symbol.StartsWith(PlanParent.Prefix, StringComparison.Ordinal) ? FieldsOf(source.App, header).Where(f => f.Code == symbol[PlanParent.Prefix.Length..]).Select(f => ((string, FieldType, JsonElement, List<TemplateOption>)?)f).FirstOrDefault()
-                        : fields.Where(f => $"{s.Module}.{f.Code}" == symbol).Select(f => ((string, FieldType, JsonElement, List<TemplateOption>)?)f).FirstOrDefault();
                     var wanted = Full(owner, plan.Subject.Module);
-                    if (Of(s.Subject) is { } of && (Target(source.App, of.Config) is not { } to || Full(source.App, to) != wanted)) yield return $"{prefix}：{s.Subject} 不是指向 {wanted} 的參照";
-                    if (Of(s.Qty) is { } qty && !Numeric(qty)) yield return $"{prefix}：{s.Qty} 不是數字";
-                    foreach (var symbol in (s.Date ?? []).Where(x => Of(x) is { } f && f.Type != FieldType.Date)) yield return $"{prefix}：{symbol} 不是日期";
-                    foreach (var o in s.Origin ?? [])
-                        if (Of(o.Field) is { } origin && Full(source.App, Target(source.App, origin.Config) ?? "") != Full(source.App, header)) yield return $"{prefix}：{o.Field} 不是指向 {Full(source.App, header)} 的參照";
+                    foreach (var (fault, symbol) in PlanSourceCheck.Faults(s, wanted, x => Find(source.App, source.Code, s.Module, x)))
+                        yield return $"{prefix}：{symbol} " + fault switch
+                        {
+                            PlanSourceFault.SubjectTarget => $"不是指向 {wanted} 的參照",
+                            PlanSourceFault.QtyNotNumber => "不是數字",
+                            PlanSourceFault.QtyNotIndexed => "沒有開啟篩選或排序，不能加總",
+                            PlanSourceFault.DateNotDate => "不是日期",
+                            _ => "不是參照",
+                        };
                     var status = source.App.Workflows.FirstOrDefault(w => w.Module == header)?.StatusField;
                     var options = FieldsOf(source.App, header).FirstOrDefault(f => f.Code == status).Options ?? [];
                     foreach (var state in (s.HeaderStates ?? []).Where(x => options.All(o => o.Code != x)))
                         yield return $"{prefix} 引用了 {s.Module} 沒有的狀態：{state}";
+                }
+                // 每個需求的來源記錄都要和帶值目標（自己的與夥伴替它加的產出）同一個模組
+                var carried = (plan.Outputs ?? []).Select(o => (App: owner, Output: o))
+                    .Concat(packages.SelectMany(x => x.Integrations.SelectMany(g => g.PlanOutputs ?? []).Where(o => o.Plan == $"{owner.Manifest.Id}/{plan.Code}").Select(o => (App: x, Output: o))))
+                    .SelectMany(x => (x.Output.Set ?? []).Concat(x.Output.LineSet ?? []).Where(v => v.From == PlanValues.Origin).Select(v => (x.App, v.To)))
+                    .Select(x => x.To.Split('.') is [var module, _] ? Find(x.App, module, module, x.To)?.Target : null).OfType<string>().Distinct().ToList();
+                foreach (var s in plan.Demand ?? [])
+                {
+                    var (app, code) = Partner(s.Module) ?? (owner, s.Module ?? "");
+                    foreach (var (symbol, target) in PlanSourceCheck.Origins(s, Full(app, HeaderOf(app, code)), x => Find(app, code, s.Module, x)))
+                        foreach (var wanted in carried.Where(to => !PlanSourceCheck.SameOrigin(to, [target]))) yield return $"{prefix}：{symbol} 不是指向 {wanted} 的參照";
                 }
                 foreach (var code in plan.RunLog.Header.Counts?.Keys.ToList() ?? [])
                     if (Partner(code) is { } output && output.App.Integrations.SelectMany(g => g.PlanOutputs ?? []).All(o => o.Plan != $"{owner.Manifest.Id}/{plan.Code}" || o.Code != output.Code))

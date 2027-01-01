@@ -25,7 +25,13 @@ public static class PlanParent { public const string Prefix = "$parent.", Self =
 public static class PlanDeclarations
 {
     public static List<AppPlan> Parse(string? json) =>
-        string.IsNullOrWhiteSpace(json) ? [] : JsonSerializer.Deserialize<List<AppPlan>>(json, AppJson.StrictOptions) ?? [];
+        string.IsNullOrWhiteSpace(json) ? [] : (JsonSerializer.Deserialize<List<AppPlan>>(json, AppJson.StrictOptions) ?? []).Select(p => p with { Outputs = Stored(p.Outputs)! }).ToList();
+
+    /// <summary>
+    /// 讀回存著的產出：舊版把每個對象一張的產出存成空的 lineSet，等於沒寫。在這裡改掉，匯出的檔案才能再匯入；外部新匯入的不經過這裡，照樣拒絕。
+    /// </summary>
+    public static List<AppPlanOutput>? Stored(List<AppPlanOutput>? outputs) =>
+        outputs?.Select(o => o is { Per: PlanOutputs.PerSubject, LineSet.Count: 0 } ? o with { LineSet = null } : o).ToList();
 
     public static string? ToJson(IReadOnlyCollection<AppPlan>? plans) =>
         plans is not { Count: > 0 } ? null : JsonSerializer.Serialize(plans, AppJson.StrictOptions);
