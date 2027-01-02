@@ -3,6 +3,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,10 +26,17 @@ public sealed class DemoRequesterRevokedTests : IDisposable
     private readonly TestApp _app = new(seedDemoPeople: false);
     private PaxWorld _world = null!;
 
-    private sealed class StoppingPeople : IDemoPeople
+    /// <summary>先真的寫一個帳號再停下：沒被資格擋下的那次也要整批回滾。</summary>
+    private sealed class StoppingPeople(DynamicDbContext db) : IDemoPeople
     {
         public Task<IReadOnlyList<string>> ConflictsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
-        public Task AddAsync(CancellationToken ct) => throw new InvalidOperationException(Reached);
+
+        public async Task AddAsync(CancellationToken ct)
+        {
+            db.Set<AppUser>().Add(new AppUser { UserId = "demo-first", DisplayName = "第一個示範帳號" });
+            await db.SaveForTestsAsync(ct);
+            throw new InvalidOperationException(Reached);
+        }
     }
 
     public DemoRequesterRevokedTests() => _app.ExtraServices = s =>
@@ -60,7 +68,7 @@ public sealed class DemoRequesterRevokedTests : IDisposable
             db.Set<AppUser>().Add(new AppUser { UserId = "second", DisplayName = "第二位管理員", IsSystemAdmin = true });
             return db.SaveChanges();
         });
-        int Rows() => _world.Db(db => db.Set<Module>().Count() + db.Set<App>().Count());
+        (int, int, int, int) Rows() => _world.Db(db => (db.Set<AppUser>().Count(), db.Set<PermissionGroup>().Count(), db.Set<Module>().Count(), db.Set<App>().Count()));
         var before = Rows();
         // 發起時資格還在；輪到背景工作開交易之前才撤銷
         var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,11 +83,27 @@ public sealed class DemoRequesterRevokedTests : IDisposable
         var done = await DoneAsync();
 
         done.State.Should().Be(DemoRunState.Failed);
-        done.Message.Should().Be(change == Change.Nothing ? Reached : MessageText.Get("zh-TW", MessageText.DemoRequesterRevoked));
+        done.Message!.Resolve("zh-TW").Should().Be(change == Change.Nothing ? Reached : MessageText.Get("zh-TW", MessageText.DemoRequesterRevoked));
         Rows().Should().Be(before);
+        // 原因照看的人的語系顯示，不是產生當下的語系
+        foreach (var locale in new[] { "zh-TW", "en-US", "th", "vi" })
+            (await ShownAsync(locale)).Should().Be(change == Change.Nothing ? Reached : MessageText.Get(locale, MessageText.DemoRequesterRevoked), locale);
         // 停下之後可以重新發起，不會卡在產生中
         (await _world.As("admin").PostAsync(Generate, null)).IsSuccessStatusCode.Should().BeTrue();
-        (await DoneAsync()).Message.Should().Be(Reached);
+        var again = await DoneAsync();
+        (again.State, again.Message!.Resolve("zh-TW"), again.Conflicts.Count).Should().Be((DemoRunState.Failed, Reached, 0));
+        again.StartedAt.Should().NotBeNull().And.BeOnOrAfter(done.FinishedAt!.Value);
+        again.FinishedAt.Should().NotBeNull();
+        Rows().Should().Be(before, "重試那次也整批回滾");
+    }
+
+    private async Task<string?> ShownAsync(string locale)
+    {
+        var client = _world.As("admin");
+        client.DefaultRequestHeaders.Add("X-Locale", locale);
+        var status = await JsonOf(await client.GetAsync($"{Base}/demo-data"));
+        status.GetProperty("state").GetString().Should().Be("failed");
+        return status.GetProperty("message").GetString();
     }
 
     /// <summary>啟動時自動產生沒有發起人，不查。</summary>
@@ -88,7 +112,7 @@ public sealed class DemoRequesterRevokedTests : IDisposable
     {
         _world = await PaxWorld.CreateAsync(_app, modules: false);
         _app.Services.GetRequiredService<IDemoDataRunner>().TryStart(startup: true).Should().BeTrue();
-        (await DoneAsync()).Message.Should().Be(Reached);
+        (await DoneAsync()).Message!.Resolve("zh-TW").Should().Be(Reached);
     }
 
     private async Task<DemoRunSnapshot> DoneAsync()

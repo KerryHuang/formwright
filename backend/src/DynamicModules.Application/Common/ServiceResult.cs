@@ -22,6 +22,8 @@ public sealed class ServiceResult
     internal MessageRef? MessageSource { get; private init; }
     /// <summary>訊息的字串表鍵（字面值是 null）：給 MCP 執行器對照錯誤代碼用，不給使用者。</summary>
     public string? MessageKey => MessageSource?.Key;
+    /// <summary>失敗的原因，還沒依語系解析：先存起來、之後才有人讀的時候用（背景工作的結果，#616）。欄位錯誤沒有單一的鍵，接成一句字面文字。</summary>
+    public MessageRef? Reason => MessageSource ?? (IsInvalid ? MessageRef.Literal(string.Join("；", Errors.SelectMany(e => e.Value))) : null);
     /// <summary>繁中，只給 log 與測試；回給使用者的文字由 WebAPI 依請求語系用 <see cref="MessageIn(IMessageCatalog, LocaleContext)"/> 解析。</summary>
     public string? Message => MessageIn(I18nText.FallbackLocale);
     /// <summary>給前端判斷用的機器代碼（如 stale）；沒有時是 null。</summary>

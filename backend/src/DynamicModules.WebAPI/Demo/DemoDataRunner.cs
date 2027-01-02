@@ -63,15 +63,14 @@ public sealed class DemoDataRunner(
             else if (result.IsConflict)
             {
                 var conflicts = result.Data is DemoConflicts c ? c.Items : [];
-                Finish(DemoRunState.Conflict, conflicts, result.Message);
+                Finish(DemoRunState.Conflict, conflicts, result.Reason);
                 if (startup) log.LogInformation("已有 Demo 資料或同代碼模組，略過自動產生");
                 else log.LogWarning("已有相同的資料，未產生 Demo 資料：{Conflicts}", string.Join("；", conflicts));
             }
             else
             {
-                var message = result.Message ?? string.Join("；", result.Errors.SelectMany(e => e.Value));
-                Finish(DemoRunState.Failed, [], message);
-                log.LogError("Demo 資料產生失敗：{Message}", message);
+                Finish(DemoRunState.Failed, [], result.Reason);
+                log.LogError("Demo 資料產生失敗：{Message}", result.Reason?.Resolve(null));
             }
         }
         catch (Exception ex) when (life.ApplicationStopping.IsCancellationRequested)
@@ -90,7 +89,7 @@ public sealed class DemoDataRunner(
         }
     }
 
-    private void Finish(DemoRunState state, IReadOnlyList<string> conflicts, string? message) =>
+    private void Finish(DemoRunState state, IReadOnlyList<string> conflicts, MessageRef? message) =>
         Set(s => s with { State = state, Conflicts = conflicts, Message = message, FinishedAt = time.Now });
 
     private void Set(Func<DemoRunSnapshot, DemoRunSnapshot> change)

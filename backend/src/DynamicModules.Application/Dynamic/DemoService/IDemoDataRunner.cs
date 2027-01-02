@@ -1,10 +1,12 @@
+using DynamicModules.Application.Common;
+
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 public enum DemoRunState { Idle, Running, Succeeded, Failed, Conflict }
 
-/// <summary>執行器目前（或最後一次）的執行狀態；只記在這個程序內。</summary>
+/// <summary>執行器目前（或最後一次）的執行狀態；只記在這個程序內。Message 存訊息鍵，讀的人要看時才依他的語系解析（#616）。</summary>
 public sealed record DemoRunSnapshot(
-    DemoRunState State, IReadOnlyList<string> Conflicts, string? Message,
+    DemoRunState State, IReadOnlyList<string> Conflicts, MessageRef? Message,
     DateTime? StartedAt, DateTime? FinishedAt, int Done, int Total)
 {
     public static DemoRunSnapshot Idle { get; } = new(DemoRunState.Idle, [], null, null, null, 0, 0);
