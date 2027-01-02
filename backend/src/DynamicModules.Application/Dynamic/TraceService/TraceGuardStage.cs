@@ -31,36 +31,28 @@ public sealed class TraceGuardStage(
     /// <summary>逐項目檢查（已合併的日誌）。變更調和寫入目標後也呼叫它補跑目標的追溯守衛（s2f §6.3）。</summary>
     public async Task<ServiceResult?> CheckAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
+        ServiceResult? hidden = null;
         foreach (var e in merged)
         {
-            if (await graph.ModuleAsync(e.ModuleId, ct) is not { } module) continue;
-            if (e.Kind == JournalKind.Added || e.BeforeValues is null)
-            {
-                if (await ReversalAsync(e, module, ct) is { } reversal) return reversal;
-                continue;
-            }
-            var before = RecordValueProcessor.Parse(e.BeforeValues);
-            var after = RecordValueProcessor.Parse(e.AfterValues);
-            if (e.BeforeDeleted && !e.AfterDeleted)
-            {
-                if (await RestoredAsync(module, after, ct) is { } restored) return restored;
-                continue;
-            }
-            if (!e.BeforeDeleted && e.AfterDeleted)
-            {
-                if (await DeletedAsync(e, module, before, ct) is { } deleted) return deleted;
-                continue;
-            }
-            if (e.AfterDeleted) continue;
-            if (module.Workflow is { } wf && !wf.IsCancelled(before) && wf.IsCancelled(after))
-            {
-                if (await CancelledAsync(e, module, after, ct) is { } cancelled) return cancelled;
-                continue;
-            }
-            if (await LineFieldLockedAsync(e, module, before, after, ct) is { } lineLocked) return lineLocked;
-            if (await RelinkedAsync(module, before, after, ct) is { } relinked) return relinked;
+            if (await EntryAsync(e, ct) is not { } rejected) continue;
+            // 看不到原因的先記著、往下找：同一批裡有一筆看得到的就說那一筆（#637）
+            if (rejected.MessageKey != MessageText.RecordReadOnly) return rejected;
+            hidden ??= rejected;
         }
-        return null;
+        return hidden;
+    }
+
+    private async Task<ServiceResult?> EntryAsync(JournalEntry e, CancellationToken ct)
+    {
+        if (await graph.ModuleAsync(e.ModuleId, ct) is not { } module) return null;
+        if (e.Kind == JournalKind.Added || e.BeforeValues is null) return await ReversalAsync(e, module, ct);
+        var before = RecordValueProcessor.Parse(e.BeforeValues);
+        var after = RecordValueProcessor.Parse(e.AfterValues);
+        if (e.BeforeDeleted && !e.AfterDeleted) return await RestoredAsync(module, after, ct);
+        if (!e.BeforeDeleted && e.AfterDeleted) return await DeletedAsync(e, module, before, ct);
+        if (e.AfterDeleted) return null;
+        if (module.Workflow is { } wf && !wf.IsCancelled(before) && wf.IsCancelled(after)) return await CancelledAsync(e, module, after, ct);
+        return await LineFieldLockedAsync(e, module, before, after, ct) ?? await RelinkedAsync(module, before, after, ct);
     }
 
     /// <summary>
@@ -115,7 +107,8 @@ public sealed class TraceGuardStage(
     {
         var upstream = await UpstreamOfRowAsync(module, values, ct);
         if (upstream.Where(d => d.Cancelled).ToList() is { Count: > 0 } cancelled)
-            return ServiceResult.Conflict(await messages.UpstreamCancelledAsync(cancelled, ct), MessageText.RestoreUpstreamCancelled);
+            return await messages.UpstreamCancelledAsync(cancelled, ct) is { } message
+                ? ServiceResult.Conflict(message, MessageText.RestoreUpstreamCancelled) : HiddenReason.Conflict();
         var locked = upstream.Where(Locked).ToList();
         return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
     }

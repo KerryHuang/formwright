@@ -27,10 +27,14 @@ public sealed class TraceMessages(IRecordGate gate)
     public async Task<MessageRef?> UpstreamLockedAsync(IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
         await ListUpstreamAsync(docs, ct) is { } list ? MessageRef.Of(MessageText.TraceUpstreamLocked, list) : null;
 
-    /// <summary>來源已取消，不能還原；第一筆看得到標題與狀態的來源帶標題，一筆都看不到就不帶（階段 5 設計 §8.3 第 8 點）。</summary>
-    public async Task<MessageRef> UpstreamCancelledAsync(IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
-        (await SeenAsync(docs, ct)).Where(d => d.Record.StatusVisible).Select(d => d.Record.Title).FirstOrDefault(t => t is not null) is { } title
+    /// <summary>來源已取消，不能還原：帶第一筆看得到狀態與標題的來源，標題都看不到就不帶（階段 5 設計 §8.3 第 8 點）；看不到任何一筆來源的狀態時 null（#637）。</summary>
+    public async Task<MessageRef?> UpstreamCancelledAsync(IReadOnlyList<TraceDoc> docs, CancellationToken ct)
+    {
+        var seen = (await SeenAsync(docs, ct)).Where(d => d.Record.StatusVisible).ToList();
+        if (seen.Count == 0) return null;
+        return seen.Select(d => d.Record.Title).FirstOrDefault(t => t is not null) is { } title
             ? MessageRef.Of(MessageText.RestoreUpstreamCancelled, title) : MessageRef.Of(MessageText.RestoreUpstreamCancelledHidden);
+    }
 
     /// <summary>會減少鎖定上游履約量的寫入（s2g2，上游唯讀守衛第 5 種）：{0} 上游清單、{1} 履約欄位名稱；看不到任何一筆上游的狀態時 null。</summary>
     public async Task<MessageRef?> UpstreamReducedAsync(IReadOnlyList<TraceDoc> docs, I18nText fieldLabel, CancellationToken ct) =>

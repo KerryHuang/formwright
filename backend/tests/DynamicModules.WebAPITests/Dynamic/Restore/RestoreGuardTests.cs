@@ -517,9 +517,6 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
         await _rig.DeleteAsync(ship);
         await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
         (await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, "RestoreUpstreamCancelled")).Should().Be("來源單據「T」已取消，不能還原");
-        await _rig.PermissionsAsync(r.Tgt, []);
-        (await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, "RestoreUpstreamCancelled", app.AsUser("sales01")))
-            .Should().Be("來源單據裡，有一筆你沒有權限查看的資料已取消，不能還原");
 
         // 狀態已有記錄時不能改取消類設定，鎖定下游另開一組
         r = await _trace.SetupAsync();
@@ -532,6 +529,66 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
 
         await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Open}"));
         await _rig.RestoreOkAsync(ship);
+    }
+
+    /// <summary>
+    /// #637：還原被來源擋下時，造成拒絕的來源一筆都看不到（沒有讀取權、範圍外、狀態隱藏）就是乾淨的通用 409，和其他看不到原因的情況分不出來；
+    /// 看得到的人整份回應不變。
+    /// </summary>
+    [Theory]
+    [InlineData("cancelled", "unreadable")]
+    [InlineData("cancelled", "outside")]
+    [InlineData("cancelled", "status")]
+    [InlineData("locked", "unreadable")]
+    [InlineData("locked", "outside")]
+    [InlineData("locked", "status")]
+    public async Task V637_RestoreBlockedByUpstream_HiddenReason_IsGeneric(string state, string hidden)
+    {
+        var r = await _trace.SetupAsync();
+        await TargetWorkflowAsync(r, state == "cancelled"
+            ? new { optionId = r.Closed, readOnly = true, cancelled = true } : new { optionId = r.Closed, readOnly = true, locksDownstream = true });
+        var t = await _trace.TargetAsync(r, 10);
+        var ship = await _trace.ShipOkAsync(r, r.Draft, (t.Lines[0], 4));
+        await _rig.DeleteAsync(ship);
+        await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+
+        var seen = await VisibilityTestKit.OutcomeAsync(await _rig.RestoreAsync(ship));
+        if (state == "cancelled") seen.Should().Be("""409 {"message":"來源單據「T」已取消，不能還原","code":"RestoreUpstreamCancelled"}""");
+        else seen.Should().StartWith("409 ").And.Contain("上游單據已結案：");
+
+        await HideTargetAsync(r, hidden);
+        await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, client: app.AsUser("sales01"));
+        await VisibilityTestKit.ShouldBeGenericAsync(await _rig.RestoreAsync(ship, app.AsUser("sales01")), $"{state}／{hidden}");
+    }
+
+    /// <summary>#637：兩張來源都取消、只看得到其中一張：不論先檢查到哪一張，都只說看得到的那張。</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task V637_RestoreBlockedByTwoUpstreams_NamesTheVisibleOne(int visible)
+    {
+        var r = await _trace.SetupAsync();
+        await TargetWorkflowAsync(r, new { optionId = r.Closed, readOnly = true, cancelled = true });
+        var targets = new[] { await _trace.TargetAsync(r, 10), await _trace.TargetAsync(r, 10) };
+        await _rig.SetAsync(targets[0].Id, (r.TgtTitle, "甲來源"));
+        await _rig.SetAsync(targets[1].Id, (r.TgtTitle, "乙來源"));
+        var ship = await _trace.ShipOkAsync(r, r.Draft, (targets[0].Lines[0], 4), (targets[1].Lines[0], 3));
+        await _rig.DeleteAsync(ship);
+        foreach (var t in targets) await _rig.SetAsync(t.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+        await HideTargetAsync(r, "outside");
+        _trace.Db(db => db.Set<Record>().Single(x => x.Id == targets[visible].Id).OwnerUserId = "sales01");
+
+        (await VisibilityTestKit.OutcomeAsync(await _rig.RestoreAsync(ship, app.AsUser("sales01"))))
+            .Should().Be($$"""409 {"message":"來源單據「{{(visible == 0 ? "甲來源" : "乙來源")}}」已取消，不能還原","code":"RestoreUpstreamCancelled"}""");
+    }
+
+    /// <summary>業務看不到來源的狀態：沒有讀取權、範圍只到本人（來源都是管理員建的）、狀態欄位隱藏。</summary>
+    private async Task HideTargetAsync(TraceTotalRig.Rig r, string how)
+    {
+        if (how == "unreadable") await _rig.PermissionsAsync(r.Tgt, []);
+        else if (how == "outside") await _rig.PermissionsAsync(r.Tgt, [("sales", RestoreRig.Priv(), "own")]);
+        else await _rig.PermissionsAsync(r.Tgt, [("sales", RestoreRig.Priv(), "all")],
+            new { fieldId = long.Parse(r.TgtStatus[2..]), groupId = await _rig.GroupAsync("sales"), access = "hidden" });
     }
 
     /// <summary>T-V29f：還原的單據自己是取消狀態時不占數量，來源已取消也放行。</summary>
