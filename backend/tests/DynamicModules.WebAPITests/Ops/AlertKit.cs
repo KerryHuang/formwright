@@ -47,7 +47,7 @@ internal static class AlertKit
     }
 
     /// <summary>
-    /// 同時送出；資料庫忙碌的 503 是還沒處理，照約定原樣重送（版本不變，結果仍要是成功或 409）。其他 503（唯讀、連不上，body 有 code）不重送。
+    /// 同時送出；資料庫忙碌的 503 是還沒處理，照約定原樣重送（版本不變，結果仍要是成功或 409）。其他 503 不重送。
     /// 每次忙碌的回應都寫進 <paramref name="log"/>，重送後才失敗時看得到第一次的結果。
     /// </summary>
     public static Task<HttpResponseMessage[]> AtOnce<T>(IEnumerable<T> items, Func<T, Task<HttpResponseMessage>> send, Action<string> log) =>
@@ -62,10 +62,17 @@ internal static class AlertKit
             return res;
         }));
 
-    /// <summary>DatabaseBusyExceptionHandler 的回應：503、只有 traceId 與 message。</summary>
-    public static async Task<bool> IsBusy(HttpResponseMessage res) =>
-        res.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable
-        && !System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(await res.Content.ReadAsStringAsync()).TryGetProperty("code", out _);
+    /// <summary>DatabaseBusyExceptionHandler 的回應：503、帶 Retry-After、body 剛好是 traceId 與 message（唯讀、連不上另有 code，受限模式是 status）。</summary>
+    public static async Task<bool> IsBusy(HttpResponseMessage res)
+    {
+        if (res.StatusCode != System.Net.HttpStatusCode.ServiceUnavailable || res.Headers.RetryAfter is null) return false;
+        try
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            return body.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet().SetEquals(["traceId", "message"]);
+        }
+        catch (System.Text.Json.JsonException) { return false; }
+    }
 
     /// <summary>核心寄信設定（帳號信與告警信共用的 SMTP 連線）。</summary>
     public const string Mail = "/api/v3/dynamic/system/mail-settings";

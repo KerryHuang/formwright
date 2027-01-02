@@ -39,6 +39,23 @@ public sealed class OpsSettingsConflictTests(Xunit.Abstractions.ITestOutputHelpe
         JsonSerializer.Deserialize<JsonElement>(text).GetProperty("code").GetString().Should().Be("stale");
     }
 
+    /// <summary>只有 DatabaseBusyExceptionHandler 的回應才重送；別種 503（唯讀、受限模式、代理）重送只會把真正的失敗藏起來。</summary>
+    [Theory]
+    [InlineData(503, "2", "{\"traceId\":\"t\",\"message\":\"m\"}", true)]
+    [InlineData(503, null, "{\"traceId\":\"t\",\"message\":\"m\"}", false)]
+    [InlineData(503, "2", "{\"traceId\":\"t\",\"message\":\"m\",\"code\":\"databaseReadOnly\"}", false)]
+    [InlineData(503, "2", "{\"status\":\"starting\"}", false)]
+    [InlineData(503, "2", "{\"message\":\"m\"}", false)]
+    [InlineData(503, "2", "<html>Bad gateway</html>", false)]
+    [InlineData(500, "2", "{\"traceId\":\"t\",\"message\":\"m\"}", false)]
+    public async Task 重送只認資料庫忙碌的回應(int status, string? retryAfter, string body, bool busy)
+    {
+        using var res = new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) };
+        if (retryAfter is not null) res.Headers.Add("Retry-After", retryAfter);
+
+        (await IsBusy(res)).Should().Be(busy);
+    }
+
     public static TheoryData<string, bool> Cases => new() { { "channel", true }, { "channel", false }, { "health", true }, { "health", false } };
 
     [Theory]
@@ -111,8 +128,13 @@ public sealed class OpsSettingsConflictTests(Xunit.Abstractions.ITestOutputHelpe
     {
         var count = 0;
         List<string> log = [];
-        var results = await AtOnce([0], _ => Task.FromResult(++count < 3
-            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(body) } : new HttpResponseMessage(HttpStatusCode.OK)), log.Add);
+        var results = await AtOnce([0], _ =>
+        {
+            if (++count >= 3) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            var busy = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(body) };
+            busy.Headers.Add("Retry-After", "2");
+            return Task.FromResult(busy);
+        }, log.Add);
 
         count.Should().Be(sends);
         log.Should().HaveCount(sends - 1);
