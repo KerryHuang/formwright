@@ -10,7 +10,7 @@ namespace DynamicModules.WebAPITests.Ops;
 
 /// <summary>寄信設定兩人同時編輯（#601）：後存的收到 409 stale，先存的內容不被蓋掉；版本不透露密碼有沒有換。</summary>
 [Trait("Category", "Postgres")]
-public sealed class MailSettingsConflictTests
+public sealed class MailSettingsConflictTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static async Task StaleAsync(HttpResponseMessage res)
     {
@@ -48,7 +48,7 @@ public sealed class MailSettingsConflictTests
         var version = await MailVersion(app);
 
         var hosts = Enumerable.Range(0, 6).Select(i => $"h{i}.test.invalid").ToList();
-        var results = await AtOnce(hosts, h => PutMail(app, b => { b["host"] = h; b["version"] = version; }));
+        var results = await AtOnce(hosts, h => PutMail(app, b => { b["host"] = h; b["version"] = version; }), output.WriteLine);
 
         var won = results.Select((r, i) => (r, i)).Where(x => x.r.IsSuccessStatusCode).ToList();
         won.Should().ContainSingle();

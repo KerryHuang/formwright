@@ -14,7 +14,7 @@ namespace DynamicModules.WebAPITests.Ops;
 
 /// <summary>告警通道與健康檢查設定兩人同時編輯（#625，規則同寄信設定 #601）：後存的收到 409 stale，先存的內容不被蓋掉。</summary>
 [Trait("Category", "Postgres")]
-public sealed class OpsSettingsConflictTests
+public sealed class OpsSettingsConflictTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Disk = HealthCheckCatalog.StorageDiskFree;
 
@@ -67,14 +67,56 @@ public sealed class OpsSettingsConflictTests
         var t = Of(name);
         if (configured) (await t.Put(app, 1, await t.Version(app), false)).EnsureSuccessStatusCode();
         var version = await t.Version(app);
+        (await RowCount(app, name)).Should().Be(configured ? 1 : 0, "第一次儲存要測的是真的還沒有列");
+        if (!configured) version.Should().Be("0");
 
         var values = Enumerable.Range(2, 6).ToList();
-        var results = await AtOnce(values, n => t.Put(app, n, version, false));
+        var results = await AtOnce(values, n => t.Put(app, n, version, false), output.WriteLine);
 
         var won = results.Select((r, i) => (r, i)).Where(x => x.r.IsSuccessStatusCode).ToList();
         won.Should().ContainSingle();
         foreach (var lost in results.Where(r => !r.IsSuccessStatusCode)) await StaleAsync(lost);
         (await t.Stored(app)).Should().Be(values[won[0].i]);
+        (await RowCount(app, name)).Should().Be(1);
+    }
+
+    private static async Task<int> RowCount(TestApp app, string name)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        return name == "channel" ? await db.Set<AlertChannel>().CountAsync() : await db.Set<HealthCheck>().CountAsync(c => c.Code == Disk);
+    }
+
+    /// <summary>JSON 裡完全沒有 version 這個鍵（上線前的用戶端），和送 null 一樣 400。</summary>
+    [Theory]
+    [InlineData("channel", "{\"enabled\":false,\"toAddresses\":[]}")]
+    [InlineData("health", "{\"intervalMinutes\":7}")]
+    public async Task 省略version_400_不寫入(string name, string json)
+    {
+        using var app = App(new FakeMailSender());
+        var url = name == "channel" ? Channel : $"{OpsIncidentKit.Base}/health-checks/{Disk}";
+
+        var res = await app.AsUser().PutAsync(url, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").TryGetProperty("version", out _).Should().BeTrue();
+        (await RowCount(app, name)).Should().Be(0);
+    }
+
+    /// <summary>並行測試只重送資料庫忙碌；唯讀、連不上的 503 帶 code，要留在結果裡讓測試失敗。</summary>
+    [Theory]
+    [InlineData("{\"traceId\":\"t\",\"message\":\"m\"}", 3)]
+    [InlineData("{\"traceId\":\"t\",\"message\":\"m\",\"code\":\"databaseUnavailable\"}", 1)]
+    public async Task AtOnce_只重送資料庫忙碌的503_並留下紀錄(string body, int sends)
+    {
+        var count = 0;
+        List<string> log = [];
+        var results = await AtOnce([0], _ => Task.FromResult(++count < 3
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(body) } : new HttpResponseMessage(HttpStatusCode.OK)), log.Add);
+
+        count.Should().Be(sends);
+        log.Should().HaveCount(sends - 1);
+        results[0].StatusCode.Should().Be(sends == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
     }
 
     [Theory]
