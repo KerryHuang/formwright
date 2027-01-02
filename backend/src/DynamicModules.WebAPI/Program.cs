@@ -284,7 +284,7 @@ if (args.Contains("--generate-demo-data"))
     runner.TryStart();
     while (runner.Current.State == DemoRunState.Running) await Task.Delay(200);
     if (runner.Current.State == DemoRunState.Succeeded) return 0;
-    app.Logger.LogError("Demo 資料產生失敗：{State} {Message}", runner.Current.State, runner.Current.Message);
+    app.Logger.LogError("Demo 資料產生失敗：{State} {Message}", runner.Current.State, runner.Current.Message?.Resolve(null));
     return 1;
 }
 // Demo 站每次一般啟動用目前的金鑰把 mfa01 的固定 TOTP 金鑰加密寫回（§13.3）：排在 --generate-demo-data 之後，建置那次不寫
