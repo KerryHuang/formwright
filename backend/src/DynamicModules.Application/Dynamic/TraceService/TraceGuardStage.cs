@@ -106,11 +106,13 @@ public sealed class TraceGuardStage(
     private async Task<ServiceResult?> RestoredAsync(Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, CancellationToken ct)
     {
         var upstream = await UpstreamOfRowAsync(module, values, ct);
-        if (upstream.Where(d => d.Cancelled).ToList() is { Count: > 0 } cancelled)
-            return await messages.UpstreamCancelledAsync(cancelled, ct) is { } message
-                ? ServiceResult.Conflict(message, MessageText.RestoreUpstreamCancelled) : HiddenReason.Conflict();
+        var cancelled = upstream.Where(d => d.Cancelled).ToList();
+        if (cancelled.Count > 0 && await messages.UpstreamCancelledAsync(cancelled, ct) is { } message)
+            return ServiceResult.Conflict(message, MessageText.RestoreUpstreamCancelled);
+        // 取消的來源看不到時，還要看有沒有看得到的鎖定來源（#637）
         var locked = upstream.Where(Locked).ToList();
-        return locked.Count > 0 ? await UpstreamConflictAsync(locked, ct) : null;
+        if (locked.Count > 0) return await UpstreamConflictAsync(locked, ct);
+        return cancelled.Count > 0 ? HiddenReason.Conflict() : null;
     }
 
     /// <summary>

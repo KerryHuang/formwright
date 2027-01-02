@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.WebAPITests.Dynamic.PeriodLocks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -580,6 +581,80 @@ public class RestoreGuardTests(TestApp app) : IClassFixture<TestApp>
 
         (await VisibilityTestKit.OutcomeAsync(await _rig.RestoreAsync(ship, app.AsUser("sales01"))))
             .Should().Be($$"""409 {"message":"來源單據「{{(visible == 0 ? "甲來源" : "乙來源")}}」已取消，不能還原","code":"RestoreUpstreamCancelled"}""");
+    }
+
+    /// <summary>
+    /// #637：一張來源（甲）已取消、另一張（乙）鎖定下游。同一筆記錄指向兩張時，先說看得到的取消來源，再說看得到的鎖定來源，都看不到才是通用結果，
+    /// 和兩張的先後無關；分別由兩列明細指向時照日誌順序，說第一個看得到的。
+    /// </summary>
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, false, false)]
+    public async Task V637_RestoreBlockedByCancelledAndLocked_NamesTheVisibleOne(bool sameRecord, bool cancelledFirst, bool cancelledVisible, bool lockedVisible)
+    {
+        var r = await _trace.SetupAsync();
+        var status = long.Parse(r.TgtStatus[2..]);
+        var voided = await _rig.OptionAsync(status, "作廢");
+        object T(long from, long to) => new { from, to, groupIds = Array.Empty<long>() };
+        await _rig.PutOkAsync($"{Base}/modules/{r.Tgt}/workflow", new
+        {
+            statusFieldId = status, initialOptionId = r.Open,
+            states = new object[]
+            {
+                new { optionId = r.Open }, new { optionId = r.Closed, readOnly = true, locksDownstream = true }, new { optionId = voided, readOnly = true, cancelled = true }
+            },
+            transitions = new[] { T(r.Open, r.Closed), T(r.Closed, r.Open), T(r.Open, voided) }
+        });
+        var (first, second) = (await _trace.TargetAsync(r, 10), await _trace.TargetAsync(r, 10));
+        var (cancelled, locked) = cancelledFirst ? (first, second) : (second, first);
+        await _rig.SetAsync(cancelled.Id, (r.TgtTitle, "甲來源"));
+        await _rig.SetAsync(locked.Id, (r.TgtTitle, "乙來源"));
+        long ship;
+        if (sameRecord)
+        {
+            // 表頭的兩個追溯欄位；明細指向沒問題的第三張
+            ship = await _trace.ShipOkAsync(r, r.Draft, ((await _trace.TargetAsync(r, 10)).Lines[0], 4));
+            var target = new RestoreRig.Mod(r.Tgt, r.TgtTitle);
+            var holder = new RestoreRig.Mod(r.Ship, r.ShipTitle);
+            var (a, b) = (await _rig.RefAsync(holder, target), await _rig.RefAsync(holder, target));
+            await _rig.SetAsync(ship, (a.Key, first.Id), (b.Key, second.Id));
+            _rig.Change(db =>
+            {
+                foreach (var f in db.Set<Field>().Where(f => f.Id == a.Id || f.Id == b.Id).ToList()) f.Config = f.Config with { Relation = ReferenceRelation.HeaderTrace };
+            });
+        }
+        else ship = await _trace.ShipOkAsync(r, r.Draft, (first.Lines[0], 4), (second.Lines[0], 3));
+        await _rig.DeleteAsync(ship);
+        await _rig.SetAsync(cancelled.Id, (r.TgtStatus, $"opt_{voided}"));
+        await _rig.SetAsync(locked.Id, (r.TgtStatus, $"opt_{r.Closed}"));
+        await HideTargetAsync(r, "outside");
+        _trace.Db(db =>
+        {
+            if (cancelledVisible) db.Set<Record>().Single(x => x.Id == cancelled.Id).OwnerUserId = "sales01";
+            if (lockedVisible) db.Set<Record>().Single(x => x.Id == locked.Id).OwnerUserId = "sales01";
+        });
+
+        var sales = app.AsUser("sales01");
+        await _rig.RejectedAsync(ship, HttpStatusCode.Conflict, client: sales);
+        var outcome = await VisibilityTestKit.OutcomeAsync(await _rig.RestoreAsync(ship, sales));
+        if (cancelledVisible && (sameRecord || cancelledFirst || !lockedVisible))
+            outcome.Should().Be("""409 {"message":"來源單據「甲來源」已取消，不能還原","code":"RestoreUpstreamCancelled"}""");
+        else if (lockedVisible) outcome.Should().StartWith("""409 {"message":"上游單據已結案：""").And.Contain("乙來源").And.NotContain("甲來源").And.NotContain("code");
+        else await VisibilityTestKit.ShouldBeGenericAsync(await _rig.RestoreAsync(ship, sales), "兩張都看不到");
     }
 
     /// <summary>業務看不到來源的狀態：沒有讀取權、範圍只到本人（來源都是管理員建的）、狀態欄位隱藏。</summary>
