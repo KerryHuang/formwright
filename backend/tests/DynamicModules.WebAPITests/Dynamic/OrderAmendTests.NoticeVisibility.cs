@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.EventService.Amend;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -166,19 +167,69 @@ public partial class OrderAmendTests
 
         var wo = TitleOf(wos[0]);
         var got = NoticesByUser();
-        string reopen = $"#1 原工令 {wo} 已取消，需重新開立", hidden = $"{wo}（已取消）：{HiddenChange}";
+        string reopen = $"#1 原工令 {wo} 已取消，需重新開立";
         var expected = new Dictionary<string, string>
         {
             ["full"] = reopen, ["source-title"] = reopen, ["target-qty"] = reopen, ["target-both"] = reopen,
             ["source-qty"] = reopen,   // 庫存單位數量不是判斷的依據
-            ["source-none"] = hidden, ["source-outside"] = hidden,
-            // 「要重新開立」是因為那一列變更後數量大於零：看不到數量就不能說
-            ["source-qty-input"] = hidden,
-            ["target-status"] = $"{wo}（…）：{HiddenChange}",
-            ["target-none"] = HiddenRecord, ["target-outside"] = HiddenRecord, ["target-title"] = HiddenRecord, ["nothing"] = HiddenRecord,
         };
         got.Keys.Should().BeEquivalentTo(Audiences.Keys);
-        foreach (var (who, line) in expected) got[who].Lines.Should().Equal([line], who);
+        // 「要重新開立」是因為那一列變更後數量大於零，指得出哪一張就等於說出那一列有數量：看不到任何一個依據都只有同一句，不指名、不帶狀態
+        foreach (var who in Audiences.Keys) got[who].Lines.Should().Equal([expected.GetValueOrDefault(who) ?? HiddenChange], who);
+    }
+
+    /// <summary>兩張已取消的工令只有一列數量回升：看不到依據的人，不論是哪一列回升都收到一模一樣的內容，也不知道有幾張；兩列都回升也一樣。</summary>
+    [Theory]
+    [InlineData(5, 0)]
+    [InlineData(0, 5)]
+    [InlineData(5, 5)]
+    public async Task Notice_Reopen_HiddenHint_DoesNotTellWhichOrHowMany(int first, int second)   // #618
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10, 10);
+        await AmendAsync(order, Qty(lines[0], 0), Qty(lines[1], 0));
+        WatchAs(Audiences.Select(a => (a.Key, a.Value)));
+        // 兩列都改交期，沒回升的那一列也算「有改」：幾種情況的差異只在數量
+        await AmendAsync(order, (lines[0], new() { ["數量"] = first, ["交期"] = "2030-04-15" }), (lines[1], new() { ["數量"] = second, ["交期"] = "2030-04-15" }));
+
+        var got = NoticesByUser();
+        got["full"].Lines.Should().Equal(new[] { first, second }.Select((q, i) => (Qty: q, Line: $"#{i + 1} 原工令 {TitleOf(wos[i])} 已取消，需重新開立"))
+            .Where(x => x.Qty > 0).Select(x => x.Line));
+        foreach (var who in new[] { "source-none", "source-outside", "source-qty-input", "target-none", "target-outside", "target-title", "target-status", "nothing" })
+        {
+            got[who].Lines.Should().Equal([HiddenChange], who);
+            foreach (var wo in wos) got[who].Title.Should().NotContain(TitleOf(wo), who);
+        }
+    }
+
+    /// <summary>同一次變更可能由幾個事件各自通知：看得到的人每則都收到，隱藏的重新開立提示同一位收件人只有一則；下一次變更重新算。</summary>
+    [Fact]
+    public async Task Notice_Reopen_HiddenHint_OncePerAmendment()   // #618
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        await AmendAsync(order, Qty(lines[0], 0));
+        await AmendAsync(order, Qty(lines[0], 5));
+        WatchAs(new[] { "full", "source-qty-input" }.Select(k => (k, Audiences[k])));
+        var qty = long.Parse((await _sales.KeysAsync(R.OrderLine))["數量"][2..]);
+        var before = LastNotice();
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var modules = scope.ServiceProvider.GetRequiredService<IModuleRepository>();
+            async Task<Module> ModuleAsync(string key) => (await modules.GetByKeyAsync(key, includeChildren: true, default))!;
+            var watch = db.Set<PermissionGroup>().Single(g => g.Key == "amend-watch").Id;
+            var rows = db.Set<RecordAmendment>().Where(a => a.RecordId == order).OrderBy(a => a.Seq).ToList();
+            rows.Should().HaveCount(2);
+            var notifier = scope.ServiceProvider.GetRequiredService<AmendNotifier>();
+            foreach (var row in new[] { rows[0], rows[0], rows[1] })
+                await notifier.NotifyAsync(await ModuleAsync(R.Order), order, await ModuleAsync(R.OrderLine), await ModuleAsync(R.Workorder),
+                    [new AmendNotice(wos[0], new AmendNoticeReopen(1, AmendInputs.OfLine(qty)), null, [])], [watch], row, default);
+            db.SaveForTests();
+        }
+
+        var sent = _sales.Db(db => db.Set<Notification>().Where(n => n.Kind == NoticeKind && n.Id > before).ToList())
+            .GroupBy(n => n.UserId).ToDictionary(g => g.Key, g => g.Count());
+        sent.Should().BeEquivalentTo(new Dictionary<string, int> { ["full"] = 3, ["source-qty-input"] = 2 });
     }
 
     /// <summary>下游模組的 program 停用：和沒有讀取權一樣，不放行。來源的 program 停用時連變更都送不出去，沒有這種通知。</summary>

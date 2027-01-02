@@ -71,8 +71,7 @@ public sealed class AmendReconciler(
             if (gone)
             {
                 if (AmendDecision.Decide(true, true, qtyAfter, amend.CancelWhenZero is not null, false, false) == AmendAction.NotifyReopen)
-                    notices.Add(new AmendNotice(fact.TargetRecordId, new AmendNoticeReopen(change.Seq, AmendInputs.OfLine(amend.CancelWhenZero!.FieldId)),
-                        targetValues is null ? null : StateLabel(target, target.Workflow?.StateOf(targetValues) ?? target.Workflow?.InitialOptionId), []));
+                    notices.Add(new AmendNotice(fact.TargetRecordId, new AmendNoticeReopen(change.Seq, AmendInputs.OfLine(amend.CancelWhenZero!.FieldId)), null, []));
                 continue;
             }
 
@@ -114,7 +113,7 @@ public sealed class AmendReconciler(
 
         if (notices.Count > 0 && amend.NotifyGroupIds is { } groups)
         {
-            if (!await notifier.NotifyAsync(run.SourceModule, run.SourceRecordId, amendment.Row.Seq, lineModule, target, notices, groups, amendment.Row.Id, ct))
+            if (!await notifier.NotifyAsync(run.SourceModule, run.SourceRecordId, lineModule, target, notices, groups, amendment.Row, ct))
                 scope.MarkNotifyGroupsEmpty(run.SourceRecordId);
             await uow.CommitAsync(ct);
         }

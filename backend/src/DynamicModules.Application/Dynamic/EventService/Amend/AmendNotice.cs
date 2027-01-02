@@ -9,11 +9,14 @@ namespace DynamicModules.Application.Dynamic.EventService.Amend;
 /// <summary>
 /// 一筆不能自動調整的下游（s2f 設計 §6.3）。只帶原料，不帶組好的文字：每位收件人看得到的不一樣，由 <see cref="AmendNotifier"/> 逐人組（#618）。
 /// </summary>
-/// <param name="Reopen">「需重新開立」才有，欄位差異是 null。</param>
+/// <param name="Reopen">「需重新開立」才有；狀態與欄位差異都不帶。</param>
 /// <param name="State">下游目前的狀態；沒有流程或讀不到是 null。</param>
 public sealed record AmendNotice(long TargetId, AmendNoticeReopen? Reopen, I18nText? State, IReadOnlyList<AmendNoticeChange> Changes);
 
-/// <summary>下游已取消或刪除，但來源列還要：<paramref name="LineSeq"/> 是列次。送不送由 <paramref name="Inputs"/> 的欄位決定，所以也要看得到才能說。</summary>
+/// <summary>
+/// 下游已取消或刪除，但來源列還要：<paramref name="LineSeq"/> 是列次。送不送由 <paramref name="Inputs"/> 的欄位決定，指得出是哪一張下游就等於說出那一列有數量，
+/// 所以依據有一個看不到就只給一句不指名的提示，不帶狀態與筆數。
+/// </summary>
 public sealed record AmendNoticeReopen(int LineSeq, AmendInputs Inputs);
 
 /// <summary>下游一個欄位的舊值與新值。兩個值都由來源算出，所以 <paramref name="Inputs"/> 的每個欄位與 <paramref name="Field"/> 都看得到才能說。</summary>
