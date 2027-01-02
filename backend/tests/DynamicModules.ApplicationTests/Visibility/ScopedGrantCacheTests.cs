@@ -48,13 +48,20 @@ public class ScopedGrantCacheTests
     /// <summary>模組定義：換請求時追蹤中的會放掉重讀（<see cref="IUnitOfWork.ForgetDefinitions"/>），服務自己記住的那份也要一起換，否則又是一半新一半舊。</summary>
     private static readonly Type[] DefinitionTypes =
     [
-        typeof(Module), typeof(Block), typeof(Field), typeof(FieldOption), typeof(Workflow), typeof(DynamicProgram),
-        typeof(App), typeof(AppIntegration), typeof(ModuleEvent), typeof(Conversion), typeof(ApprovalFlow)
+        typeof(Module), typeof(Block), typeof(Field), typeof(FieldOption), typeof(Rule), typeof(Workflow), typeof(DynamicProgram),
+        typeof(App), typeof(AppModule), typeof(AppReport), typeof(AppIntegration), typeof(ModuleEvent), typeof(Conversion), typeof(ApprovalFlow)
     ];
 
+    /// <summary>不接 <see cref="GrantEpoch"/> 的，要有自己的清除時機，而且不會把定義留到下一個請求。</summary>
     private static readonly Dictionary<string, string> DefinitionExempt = new()
     {
         ["DueMarks"] = "U5 範圍，#638 不含",
+        ["TemplatePartnerScan"] = "應用程式清單只在一筆寫入的寫入後階段內共用：BeginWrite 開始時與結束時（含例外）都清掉，階段以外每次重讀",
+        ["StructureCatalog"] = "只在應用程式清單是同一個實例時沿用；清單來自 TemplatePartnerScan，換一筆寫入或在階段以外都是新的實例",
+        ["UpgradeFieldMoves"] = "只在一次預覽或套用內有效：PreviewAsync、CompletedAsync 一開始就清掉",
+        ["ApprovalNotifyAudience"] = "只在一則通知內有效：PrepareAsync 載入、組完就 Reset",
+        ["TraceTotalSnapshot"] = "一筆寫入的快照，和人工輸入（TraceTotalInputs）一起跟著 IWriteJournal.Generation 換代；只換這一份會把上一筆的人工輸入再算一次",
+        ["PlanRunState"] = "只存這次計畫執行產出的單據，PlanBaselineStage 存完基準就清掉",
     };
 
     private static ServiceCollection Services()
