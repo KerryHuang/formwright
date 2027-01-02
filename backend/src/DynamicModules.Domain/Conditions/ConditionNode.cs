@@ -18,11 +18,11 @@ public sealed record FieldCondition(
     Field Field, FilterOperator Op, IReadOnlyList<IndexValue> Values, int? Days, Field? RefField = null) : ConditionNode
 {
     /// <summary>
-    /// 參照條件另外限定目標（匯出，#635）：欄位有值、但目標不在範圍內的記錄，不論哪個運算子都不符合；沒填參照的記錄不受影響。null 是不限定。
+    /// 參照條件另外限定目標（匯出，#635）：欄位有值、但目標已刪除或不在範圍內的記錄，不論哪個運算子都不符合；沒填參照的記錄不受影響。null 是不限定。
     /// 只有清單查詢（<c>DynamicQueryBuilder</c>）認得。
     /// </summary>
     public ConditionTarget? Target { get; init; }
 }
 
-/// <summary>參照條件看得到的目標：<paramref name="ModuleId"/> 模組裡、在 <paramref name="Scope"/> 範圍內的記錄。</summary>
+/// <summary>參照條件看得到的目標：<paramref name="ModuleId"/> 模組裡、未刪除且在 <paramref name="Scope"/> 範圍內的記錄。</summary>
 public sealed record ConditionTarget(long ModuleId, RecordScope Scope);

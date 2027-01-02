@@ -222,7 +222,7 @@ public static class DynamicQueryBuilder
         _ => throw new InvalidOperationException("未知的條件節點")
     };
 
-    /// <summary>沒填參照，或目標在範圍內（#635）；同樣是非相關子查詢。</summary>
+    /// <summary>沒填參照，或目標未刪除且在範圍內（#635）；同樣是非相關子查詢。</summary>
     private static string InTarget(Field field, ConditionTarget target, Ctx ctx)
     {
         var n = ctx.Count++;
@@ -230,7 +230,7 @@ public static class DynamicQueryBuilder
         string Add(object value) { var name = $"t{n}_{k++}"; ctx.Parameters.Add(name, value); return "@" + name; }
         var scope = new ScopeSql(Add, ctx.Dialect).Where(target.Scope, "rt");
         return $"r.\"Id\" NOT IN (SELECT i.\"RecordId\" FROM \"Dynamic_RecordIndex\" i WHERE i.\"FieldId\" = {Add(field.Id)} AND (i.\"RefKey\" IS NULL OR i.\"RefKey\" NOT IN "
-            + $"(SELECT CAST(rt.\"Id\" AS TEXT) FROM \"Dynamic_Record\" rt WHERE rt.\"ModuleId\" = {Add(target.ModuleId)}{(scope is null ? "" : " AND " + scope)})))";
+            + $"(SELECT CAST(rt.\"Id\" AS TEXT) FROM \"Dynamic_Record\" rt WHERE rt.\"ModuleId\" = {Add(target.ModuleId)} AND rt.\"DeleteFlag\" = {ctx.Dialect.Bool(false)}{(scope is null ? "" : " AND " + scope)})))";
     }
 
     private static string Condition(FieldCondition c, Ctx ctx, DateOnly today)

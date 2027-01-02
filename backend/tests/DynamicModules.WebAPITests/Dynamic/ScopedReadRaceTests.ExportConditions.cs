@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using DynamicModules.Application.Dynamic.ExportService;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -63,6 +65,71 @@ public partial class ScopedReadRaceTests
         object Leaf(string op, object? value) => value is null ? new { field = fieldId, op } : new { field = fieldId, op, value };
     }
 
+    /// <summary>
+    /// 目標已刪除、或明細追溯的上層鏈失效：標題不帶出來，條件也一律不符合；讀取與匯出的範圍都不限也一樣（沒有範圍要套不代表目標還在）。
+    /// 單據匯出與報表一致，畫面清單照索引值比對，不變。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BrokenTargetCases))]
+    public async Task V635_Deleted_or_broken_targets_match_nothing(string broken, bool trace, string by)
+    {
+        var (r, plain, _, _, _, _) = await ExportRigAsync("all", "all");
+        var fieldId = trace ? r.Trace.Id : IdOf(plain);
+        Db(db =>
+        {
+            var field = db.Set<Field>().Single(f => f.Id == fieldId);
+            field.Config = field.Config with { IsFilterable = true };
+        });
+        var (theirs, mine) = trace ? (r.SubId, IdByTitle("自己的細項")) : (r.HeadId, IdByTitle("自己的單"));
+        if (broken == "targetDeleted") SoftDelete(theirs);
+        else Break(r, broken);
+
+        (string Op, object? Value, string[] Others, bool ListHasTheirs)[] conditions =
+        [
+            ("eq", theirs, [], true), ("in", new[] { mine, theirs }, [Mine], true), ("ne", mine, [None], true),
+            ("notIn", new[] { mine }, [None], true), ("isNotEmpty", null, [Mine], true), ("isEmpty", null, [None], false)
+        ];
+        foreach (var (op, value, rest, listHasTheirs) in conditions)
+        {
+            object leaf = value is null ? new { field = fieldId, op } : new { field = fieldId, op, value };
+            var because = $"{broken} {op} {JsonSerializer.Serialize(value)}";
+            (by == "record" ? await ExportTitlesAsync(r, leaf) : await ReportTitlesAsync(r, fieldId, op, value)).Should().BeEquivalentTo(rest, because);
+            if (by == "record") (await ListTitlesAsync(r, leaf)).Should().BeEquivalentTo(listHasTheirs ? [Theirs, .. rest] : rest, "畫面清單不變 " + because);
+        }
+    }
+
+    public static TheoryData<string, bool, string> BrokenTargetCases()
+    {
+        var data = new TheoryData<string, bool, string>();
+        foreach (var by in new[] { "record", "report" })
+        {
+            data.Add("targetDeleted", false, by);
+            foreach (var broken in new[] { "targetDeleted", "rootDeleted", "midDeleted", "midWrongModule" }) data.Add(broken, true, by);
+        }
+        return data;
+    }
+
+    /// <summary>匯出上限用套過參照範圍的筆數判斷：看不到的那一筆不算，剛好等於上限可以匯出、多一筆就擋，錯誤也不透露被排除的筆數。</summary>
+    [Theory]
+    [InlineData("all", 2, HttpStatusCode.OK)]
+    [InlineData("all", 1, HttpStatusCode.BadRequest)]
+    [InlineData("own", 1, HttpStatusCode.OK)]
+    public async Task V635_Export_limit_counts_only_matching_rows(string export, int max, HttpStatusCode expected)
+    {
+        var (r, plain, _, _, _, _) = await ExportRigAsync("all", export);
+        Db(db =>
+        {
+            var id = IdOf(plain);
+            var field = db.Set<Field>().Single(f => f.Id == id);
+            field.Config = field.Config with { IsFilterable = true };
+        });
+        _app.Services.GetRequiredService<ExportOptions>().MaxRecords = max;
+        var res = await _sales.GetAsync($"{Base}/modules/{r.Main}/export?format=xlsx&filter={FilterOf(new { field = IdOf(plain), op = "isNotEmpty" })}");
+        var body = res.StatusCode == HttpStatusCode.OK ? "" : await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(expected, body);
+        if (expected != HttpStatusCode.OK) body.Should().Contain($"匯出最多 {max} 筆");
+    }
+
     private static string FilterOf(object node) => Uri.EscapeDataString(JsonSerializer.Serialize(node));
 
     private static string[] TitlesIn(IEnumerable<string> texts)
@@ -74,7 +141,11 @@ public partial class ScopedReadRaceTests
     private async Task<string[]> ExportTitlesAsync(SubRig r, object filter)
     {
         var res = await _sales.GetAsync($"{Base}/modules/{r.Main}/export?format=xlsx&filter={FilterOf(filter)}");
-        return TitlesIn(CellsOf(await res.Content.ReadAsByteArrayAsync(), res.StatusCode));
+        var bytes = await res.Content.ReadAsByteArrayAsync();
+        var titles = TitlesIn(CellsOf(bytes, res.StatusCode));
+        using var book = new XLWorkbook(new MemoryStream(bytes));
+        (book.Worksheets.Single().RowsUsed().Count() - 1).Should().Be(titles.Length, "資料列數（扣掉表頭）");
+        return titles;
     }
 
     private async Task<string[]> ListTitlesAsync(SubRig r, object filter)
@@ -99,7 +170,12 @@ public partial class ScopedReadRaceTests
         var id = JsonDocument.Parse(await Body(await _sales.PostAsJsonAsync($"{Base}/reports", new { name = "參照條件", definition }), HttpStatusCode.Created))
             .RootElement.GetProperty("id").GetInt64();
         var res = await _sales.GetAsync($"{Base}/reports/{id}/export");
-        return TitlesIn(CellsOf(await res.Content.ReadAsByteArrayAsync(), res.StatusCode));
+        var bytes = await res.Content.ReadAsByteArrayAsync();
+        var titles = TitlesIn(CellsOf(bytes, res.StatusCode));
+        using var book = new XLWorkbook(new MemoryStream(bytes));
+        var counted = book.Worksheets.SelectMany(w => w.RowsUsed()).Where(row => titles.Contains(row.FirstCellUsed()!.GetString())).ToList();
+        counted.Select(row => row.LastCellUsed()!.GetString()).Should().Equal(titles.Select(_ => "1"), "每組的筆數（countMain）");
+        return titles;
     }
 
     private static List<string> CellsOf(byte[] bytes, HttpStatusCode status)
