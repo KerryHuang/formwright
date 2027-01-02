@@ -50,16 +50,20 @@ public class DeletedRecordsDemoTests
         blocked.Errors.Values.SelectMany(v => v).Should().ContainSingle().Which.Should().Contain("統一編號已有另一筆資料使用");
     }
 
-    [Fact]
-    public async Task Demo_DeletedShipment_IsBlockedByItsCancelledOrder()
+    /// <summary>看得到訂單的人知道是哪一張來源已取消；看不到的只收到通用結果，不帶代碼（#637）。</summary>
+    [Theory]
+    [InlineData("ops01", "^此記錄目前不可修改$", null)]
+    [InlineData("admin", "^來源單據「.+」已取消，不能還原$", MessageText.RestoreUpstreamCancelled)]
+    public async Task Demo_DeletedShipment_IsBlockedByItsCancelledOrder(string user, string message, string? code)
     {
         await using var host = await DemoSnapshot.CreateHostAsync();
-        var shipment = (await BinAsync(host, "ops01", Shipment)).Should().ContainSingle().Subject;
+        var shipment = (await BinAsync(host, user, Shipment)).Should().ContainSingle().Subject;
 
-        var blocked = await RestoreAsync(host, "ops01", shipment);
+        var blocked = await RestoreAsync(host, user, shipment);
 
         blocked.IsConflict.Should().BeTrue();
-        blocked.Message.Should().Contain("已取消，不能還原");
+        blocked.Message.Should().MatchRegex(message);
+        blocked.Code.Should().Be(code);
     }
 
     private static async Task<IReadOnlyList<DeletedBatchResponse>> BinAsync(DemoTestHost host, string user, string module)
