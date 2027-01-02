@@ -88,13 +88,13 @@ public sealed class AmendNotifier(
         if (view is not { TitleVisible: true } || row is null && !view.Unrestricted) return null;
         var title = row?.Title ?? IdText(notice.TargetId);
         var stateHidden = target.Workflow is not null && !view.StatusVisible;
-        if (notice.LineSeq is { } seq && reader.Source is not null && !stateHidden)
-            return MessageRef.Of(MessageText.AmendNoticeReopen, seq, target.NameI18n, title);
+        if (notice.Reopen is { } reopen && !stateHidden && await reader.SeesAsync(reopen.Inputs, ct))
+            return MessageRef.Of(MessageText.AmendNoticeReopen, reopen.LineSeq, target.NameI18n, title);
 
         var changes = new List<MessageRef>();
         foreach (var c in notice.Changes)
             if (view.CanSee(c.Field) && await reader.SeesAsync(c.Inputs, ct)) changes.Add(MessageRef.Of(MessageText.AmendNoticeChange, c.Field.LabelI18n, c.Old, c.New));
-        if (changes.Count < notice.Changes.Count || notice.LineSeq is not null) changes.Add(MessageRef.Of(MessageText.AmendNoticeHiddenChange));
+        if (changes.Count < notice.Changes.Count || notice.Reopen is not null) changes.Add(MessageRef.Of(MessageText.AmendNoticeHiddenChange));
         return MessageRef.Of(MessageText.AmendNoticeItem, title, stateHidden ? Disclosed.Mask : (object?)notice.State ?? "",
             new MessageJoin(MessageText.ListSeparator, changes));
     }

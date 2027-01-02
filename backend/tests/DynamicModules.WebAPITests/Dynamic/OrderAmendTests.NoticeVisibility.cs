@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -160,20 +161,29 @@ public partial class OrderAmendTests
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
         await AmendAsync(order, Qty(lines[0], 0));
-        WatchAs(new[] { "full", "source-none", "target-none", "target-status" }.Select(k => (k, Audiences[k])));
+        WatchAs(Audiences.Select(a => (a.Key, a.Value)));
         await AmendAsync(order, Qty(lines[0], 5));
 
         var wo = TitleOf(wos[0]);
         var got = NoticesByUser();
-        got["full"].Lines.Should().Equal($"#1 原工令 {wo} 已取消，需重新開立");
-        got["source-none"].Lines.Should().Equal($"{wo}（已取消）：{HiddenChange}");
-        got["target-none"].Lines.Should().Equal(HiddenRecord);
-        got["target-status"].Lines.Should().Equal($"{wo}（…）：{HiddenChange}");
+        string reopen = $"#1 原工令 {wo} 已取消，需重新開立", hidden = $"{wo}（已取消）：{HiddenChange}";
+        var expected = new Dictionary<string, string>
+        {
+            ["full"] = reopen, ["source-title"] = reopen, ["target-qty"] = reopen, ["target-both"] = reopen,
+            ["source-qty"] = reopen,   // 庫存單位數量不是判斷的依據
+            ["source-none"] = hidden, ["source-outside"] = hidden,
+            // 「要重新開立」是因為那一列變更後數量大於零：看不到數量就不能說
+            ["source-qty-input"] = hidden,
+            ["target-status"] = $"{wo}（…）：{HiddenChange}",
+            ["target-none"] = HiddenRecord, ["target-outside"] = HiddenRecord, ["target-title"] = HiddenRecord, ["nothing"] = HiddenRecord,
+        };
+        got.Keys.Should().BeEquivalentTo(Audiences.Keys);
+        foreach (var (who, line) in expected) got[who].Lines.Should().Equal([line], who);
     }
 
-    /// <summary>來源模組停用程式、或收件人不在任何有權限的群組：和沒有讀取權一樣，不放行。</summary>
+    /// <summary>下游模組的 program 停用：和沒有讀取權一樣，不放行。來源的 program 停用時連變更都送不出去，沒有這種通知。</summary>
     [Fact]
-    public async Task Notice_SourceProgramInactive_TreatedAsUnreadable()
+    public async Task Notice_TargetProgramInactive_TreatedAsUnreadable()
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
         await ReleaseAsync(wos[0]);
@@ -186,6 +196,36 @@ public partial class OrderAmendTests
         });
         await AmendAsync(order, Qty(lines[0], 12));
         NoticesByUser()["full"].Lines.Should().Equal(HiddenRecord);
+    }
+
+    /// <summary>收件匣 API 看到的和寫下的一樣；停用的帳號、送出前退出通知群組的人不會收到。</summary>
+    [Fact]
+    public async Task Notice_Inbox_ActiveMembersOnly()
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        await ReleaseAsync(wos[0]);
+        WatchAs(new[] { "full", "source-qty", "gone", "left" }.Select(u => (u, Audiences.GetValueOrDefault(u) ?? Audiences["full"])));
+        _sales.Db(db =>
+        {
+            db.Set<AppUser>().Single(u => u.UserId == "gone").IsActive = false;
+            var watch = db.Set<PermissionGroup>().Single(g => g.Key == "amend-watch").Id;
+            db.Set<UserGroupMapping>().Remove(db.Set<UserGroupMapping>().Single(m => m.UserId == "left" && m.GroupId == watch));
+            return 0;
+        });
+        await AmendAsync(order, Qty(lines[0], 12));
+
+        NoticesByUser().Keys.Should().BeEquivalentTo(["full", "source-qty"]);
+        var wo = TitleOf(wos[0]);
+        (await InboxAsync("full")).Should().Equal($"{wo}（已發放）：工令數量 10 → 12");
+        (await InboxAsync("source-qty")).Should().Equal($"{wo}（已發放）：{HiddenChange}");
+        (await InboxAsync("left")).Should().BeNull();
+
+        async Task<List<string>?> InboxAsync(string user)
+        {
+            var items = (await JsonOf(await _app.AsUser(user).GetAsync($"{Base}/notifications?take=20"))).GetProperty("items").EnumerateArray()
+                .Where(n => n.GetProperty("kind").GetString() == NoticeKind).ToList();
+            return items.Count == 0 ? null : items.Single().GetProperty("lines").EnumerateArray().Select(x => x.GetString()!).ToList();
+        }
     }
 
     /// <summary>多筆都看不到時只說一次，也不說有幾筆。</summary>
@@ -250,6 +290,37 @@ public partial class OrderAmendTests
         await t.MoreRecipientsAsync(count);
     }
 
+    /// <summary>每個人的資料範圍都不同（各看自己建的）：同一批記錄要照各人的範圍各查一次，所以會隨人數成長；這裡鎖住每多一人最多多幾次。</summary>
+    [Fact]
+    public async Task Notice_RecipientsWithDifferentScopes_ReadsPerPerson()
+    {
+        var count = new SelectCounter();
+        using var t = new OrderAmendTests(app => app.Interceptors.Add(count));
+        await t.DifferentScopesAsync(count);
+    }
+
+    private async Task DifferentScopesAsync(SelectCounter count)
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        await ReleaseAsync(wos[0]);
+        var own = new Audience(DataScope.Own, DataScope.Own);
+        WatchAs([("own-0", own)]);
+        await AmendAsync(order, Qty(lines[0], 12));
+        var few = await ReconfirmReadsAsync(count, order, lines[0], 13);
+        WatchAs(Enumerable.Range(1, 10).Select(i => ($"own-{i}", own)));
+        var many = await ReconfirmReadsAsync(count, order, lines[0], 14);
+        ((many - few) / 10m).Should().Be(2, $"來源與下游各一次（1 人 {few} 次、11 人 {many} 次）");
+    }
+
+    private async Task<int> ReconfirmReadsAsync(SelectCounter count, long order, long line, decimal qty)
+    {
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditLinesAsync(order, Qty(line, qty))).StatusCode.Should().Be(HttpStatusCode.OK);
+        count.Take();
+        (await ReconfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        return count.Take();
+    }
+
     private async Task MoreRecipientsAsync(SelectCounter count)
     {
         var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
@@ -258,24 +329,15 @@ public partial class OrderAmendTests
         WatchAs(kinds.Select(k => ($"{k}-0", Audiences[k])));
         await AmendAsync(order, Qty(lines[0], 12));   // 暖身：第一次變更與之後的讀取次數不同
 
-        async Task<int> ReconfirmReadsAsync(decimal qty)
-        {
-            (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
-            (await EditLinesAsync(order, Qty(lines[0], qty))).StatusCode.Should().Be(HttpStatusCode.OK);
-            count.Take();
-            (await ReconfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
-            return count.Take();
-        }
-
-        var few = await ReconfirmReadsAsync(13);
+        var few = await ReconfirmReadsAsync(count, order, lines[0], 13);
         WatchAs(Enumerable.Range(1, 10).SelectMany(i => kinds.Select(k => ($"{k}-{i}", Audiences[k]))));
         var before = LastNotice();
-        var many = await ReconfirmReadsAsync(14);
+        var many = await ReconfirmReadsAsync(count, order, lines[0], 14);
         NoticesByUser(before).Should().HaveCount(33);
         many.Should().BeLessThanOrEqualTo(few + 3, $"3 位收件人讀 {few} 次");
     }
 
-    private sealed class SelectCounter : DbCommandInterceptor
+    internal sealed class SelectCounter : DbCommandInterceptor
     {
         private int _reads;
 

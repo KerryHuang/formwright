@@ -71,7 +71,7 @@ public sealed class AmendReconciler(
             if (gone)
             {
                 if (AmendDecision.Decide(true, true, qtyAfter, amend.CancelWhenZero is not null, false, false) == AmendAction.NotifyReopen)
-                    notices.Add(new AmendNotice(fact.TargetRecordId, change.Seq,
+                    notices.Add(new AmendNotice(fact.TargetRecordId, new AmendNoticeReopen(change.Seq, AmendInputs.OfLine(amend.CancelWhenZero!.FieldId)),
                         targetValues is null ? null : StateLabel(target, target.Workflow?.StateOf(targetValues) ?? target.Workflow?.InitialOptionId), []));
                 continue;
             }
