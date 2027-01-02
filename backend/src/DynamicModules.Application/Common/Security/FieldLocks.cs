@@ -14,7 +14,7 @@ namespace DynamicModules.Application.Common.Security;
 /// </summary>
 public sealed class FieldLocks(ISharedMasterRepository shared, GrantEpoch epoch)
 {
-    private (int, int)? _seen;
+    private int? _seen;
     private static readonly IReadOnlyDictionary<long, FieldLock> None = new Dictionary<long, FieldLock>();
     private readonly Dictionary<long, IReadOnlyDictionary<long, FieldLock>> _cache = new();
 
@@ -27,7 +27,7 @@ public sealed class FieldLocks(ISharedMasterRepository shared, GrantEpoch epoch)
 
     public async Task<IReadOnlyDictionary<long, FieldLock>> FrozenAsync(long moduleId, CancellationToken ct)
     {
-        if (epoch.Moved(ref _seen)) _cache.Clear();
+        if (epoch.RequestChanged(ref _seen)) _cache.Clear();
         if (_cache.TryGetValue(moduleId, out var hit)) return hit;
         var locks = (await shared.ListContributedFieldsAsync(moduleId, ct)).Where(c => c.AppStatus != AppStatus.Open)
             .GroupBy(c => c.FieldId).ToDictionary(g => g.Key, g => new FieldLock(g.First().AppKey, g.First().AppName));

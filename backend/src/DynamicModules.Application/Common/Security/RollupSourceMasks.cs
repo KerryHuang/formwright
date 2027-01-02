@@ -51,7 +51,7 @@ public sealed class RollupSourceMasks(
     IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry,
     Dynamic.PlanService.PlanCatalog plans, GrantEpoch epoch)
 {
-    private (int, int)? _seen;
+    private int? _seen;
     private readonly Dictionary<long, Module?> _sources = [];
     private readonly Dictionary<string, Module?> _parents = [];
     private readonly Dictionary<string, bool> _programs = [];
@@ -62,7 +62,7 @@ public sealed class RollupSourceMasks(
     /// <summary>換了請求就全部重讀（#638）。</summary>
     private void Sync()
     {
-        if (!epoch.Moved(ref _seen)) return;
+        if (!epoch.RequestChanged(ref _seen)) return;
         _sources.Clear();
         _parents.Clear();
         _programs.Clear();

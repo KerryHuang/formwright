@@ -33,7 +33,7 @@ public sealed class PolicyReader(
     ILogger<PolicyReader> logger, GrantEpoch epoch)
     : IPolicyReader
 {
-    private (int, int)? _seen;
+    private int? _seen;
     private const string SystemPrefix = "policy.";
 
     private IReadOnlyDictionary<string, string>? _system;
@@ -41,7 +41,7 @@ public sealed class PolicyReader(
 
     public async Task<PolicyResolution> ResolveAsync(PolicyDefinition def, long? moduleId, CancellationToken ct)
     {
-        if (epoch.Moved(ref _seen)) Invalidate();
+        if (epoch.RequestChanged(ref _seen)) Invalidate();
         var factory = env.FactoryOf(def);
         _system ??= await settings.ListByPrefixAsync(SystemPrefix, ct);
         var stored = _system.GetValueOrDefault(def.SettingKey);

@@ -32,7 +32,10 @@ public sealed class GrantEpoch(IWriteJournal journal)
         return true;
     }
 
-    /// <summary>同 <see cref="Moved"/>，只看請求：給記住模組定義的服務用，和 <see cref="IUnitOfWork.ForgetDefinitions"/> 放掉定義的時機一致。</summary>
+    /// <summary>
+    /// 同 <see cref="Moved"/>，只看請求、不看日誌：給記住模組定義的服務用，和 <see cref="IUnitOfWork.ForgetDefinitions"/> 放掉定義的時機一致；
+    /// 查得多的快取（彙總來源、凍結欄位、政策）也用它，Demo 產生器在同一個請求裡逐步清日誌時才不會每步重查。
+    /// </summary>
     public bool RequestChanged(ref int? seen)
     {
         if (seen == _count) return false;
