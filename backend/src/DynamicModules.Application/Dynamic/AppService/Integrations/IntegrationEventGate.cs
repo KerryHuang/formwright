@@ -10,14 +10,16 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 /// 判斷和入口守衛同一份（<see cref="IntegrationRegistry.Read"/>）：整合不可信、或上一次調和判定受阻，就不執行。
 /// 選候選與交易內真正套用之前都要問；同一個請求內快取整合清單。
 /// </summary>
-public class IntegrationEventGate(IAppRepository apps)
+public class IntegrationEventGate(IAppRepository apps, Common.Security.GrantEpoch epoch)
 {
     private List<AppIntegration>? _rows;
     private List<App>? _apps;
+    private int? _seen;
 
     /// <summary>可以執行回 null；否則是原因（409）。</summary>
     public async Task<MessageRef?> RejectAsync(ModuleEvent ev, CancellationToken ct)
     {
+        if (epoch.RequestChanged(ref _seen)) (_rows, _apps) = (null, null);   // 定義跟著請求換代重讀（#638）
         _rows ??= (await apps.ListIntegrationsAsync(ct)).Where(r => r.Installed).ToList();
         if (_rows.Count == 0) return null;
         _apps ??= await apps.ListAsync(ct);

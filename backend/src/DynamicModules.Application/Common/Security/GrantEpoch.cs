@@ -1,3 +1,5 @@
+using DynamicModules.Domain.Repositories.Dynamic;
+
 namespace DynamicModules.Application.Common.Security;
 
 /// <summary>
@@ -12,6 +14,9 @@ public sealed class GrantEpoch(IWriteJournal journal)
 
     private (int Requests, int Journal) Current => (_count, journal.Generation);
 
+    /// <summary>不在任何請求裡（下一次 <see cref="Enter"/> 是最外層）。</summary>
+    public bool Idle => _depth == 0;
+
     /// <summary>進入一個請求。最外層的進入與離開各換一代；離開也換，請求之間直接用服務的人才不會拿到上一個請求的結果。</summary>
     public IDisposable Enter()
     {
@@ -24,6 +29,14 @@ public sealed class GrantEpoch(IWriteJournal journal)
     {
         if (seen == Current) return false;
         seen = Current;
+        return true;
+    }
+
+    /// <summary>同 <see cref="Moved"/>，只看請求：給記住模組定義的服務用，和 <see cref="IUnitOfWork.ForgetDefinitions"/> 放掉定義的時機一致。</summary>
+    public bool RequestChanged(ref int? seen)
+    {
+        if (seen == _count) return false;
+        seen = _count;
         return true;
     }
 

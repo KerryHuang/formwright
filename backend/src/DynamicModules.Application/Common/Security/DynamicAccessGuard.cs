@@ -34,16 +34,16 @@ public class DynamicAccessGuard(
         var none = new EffectivePermissions?[actions.Length];
         if (actions.All(a => ClosedBlocks(module, a))) return none;
         if (system.Active) return await EachAsync(actions, a => ClosedBlocks(module, a), async _ => await locks.ApplyAsync(module, SystemPermissions, ct));
-        if (!await programs.IsActiveAsync(module.ProgramCode, ct)) return none;
+        var program = await programs.GetAsync(module.ProgramCode, ct);
+        if (program is not { Active: true }) return none;
 
         var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
         if (inputs is null) return none;
-        var latest = inputs.Latest(module);   // 手上那份可能是這個 scope 之前讀的（#638）
 
         // 彙總來源讀不到權限輸入就不放行（fail closed）
         var (ok, mask) = await sources.LoadAsync(module, inputs, user.UserId, ct);
         if (!ok) return none;
-        return await EachAsync(actions, a => ClosedBlocks(module, a) || ClosedBlocks(latest, a), a => MaskedAsync(module, PermissionResolver.Resolve(module, inputs, null, mask, a), a, ct));
+        return await EachAsync(actions, a => ClosedBlocks(module, a), a => MaskedAsync(module, PermissionResolver.Resolve(module, inputs, null, mask, a), a, ct));
     }
 
     private async Task<EffectivePermissions?[]> ResolveDetailAsync(Module parent, Module child, PermissionAction[] actions, CancellationToken ct)
@@ -62,13 +62,12 @@ public class DynamicAccessGuard(
         bool Closed(PermissionAction action) => layers.Any(m => ClosedBlocks(m, action));
         if (actions.All(Closed)) return none;
         if (system.Active) return await EachAsync(actions, Closed, async _ => await locks.ApplyAsync(child, SystemPermissions, ct));
-        if (!await programs.IsActiveAsync(parent.ProgramCode, ct)) return none;
+        var program = await programs.GetAsync(parent.ProgramCode, ct);
+        if (program is not { Active: true }) return none;
 
         var parentInputs = await permissions.LoadInputsAsync(user.UserId, parent, ct);
         var childInputs = await permissions.LoadInputsAsync(user.UserId, child, ct);
         if (parentInputs is null || childInputs is null) return none;
-        layers.Add(parentInputs.Latest(parent));
-        layers.Add(childInputs.Latest(child));
 
         // 動作軸與資料範圍來自表頭的授權列；欄位例外與選項範圍來自明細模組。
         // 明細上的彙總（來源是子表）照表頭的規則算來源遮罩（s2g5 審查 S5）；讀不到來源的權限輸入就不放行（fail closed）

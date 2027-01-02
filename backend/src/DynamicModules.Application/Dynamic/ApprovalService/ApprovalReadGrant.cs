@@ -23,7 +23,7 @@ public sealed class ApprovalReadGrant(
     {
         try
         {
-            if (!await programs.IsActiveAsync(module.ProgramCode, ct)) return null;   // 比照 guard：program 停用一律不放行
+            if (await programs.GetAsync(module.ProgramCode, ct) is not { Active: true }) return null;   // 比照 guard：program 停用一律不放行
             if (!await repo.IsOpenActorAsync(record.Id, user.UserId, ct)) return null;
             var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
             if (inputs is null) return null;
@@ -102,7 +102,7 @@ public sealed class ApprovalReadGrant(
     {
         try
         {
-            if (!await programs.IsActiveAsync(target.ProgramCode, ct)) return null;
+            if (await programs.GetAsync(target.ProgramCode, ct) is not { Active: true }) return null;
             var inputs = await permissions.LoadInputsAsync(user.UserId, target, ct);
             if (inputs is null) return null;
             var readable = inputs with

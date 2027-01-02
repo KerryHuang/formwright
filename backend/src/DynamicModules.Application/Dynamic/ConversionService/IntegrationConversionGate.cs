@@ -13,18 +13,24 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// 沒有 id 的舊登記照代號認。同一個請求內快取。
 /// 整合讀不出來（#578）時，屬於它或分不出是不是屬於它的轉換都不能用，<see cref="RejectAsync"/> 回 409 說明是哪個整合。
 /// </summary>
-public class IntegrationConversionGate(IAppRepository apps, IConversionRepository conversions, IntegrationReconciler reconciler)
+public class IntegrationConversionGate(IAppRepository apps, IConversionRepository conversions, IntegrationReconciler reconciler, Common.Security.GrantEpoch epoch)
 {
     private readonly Dictionary<string, ServiceResult?> _rejected = new(StringComparer.Ordinal);
     private List<AppIntegration>? _rows;
     private List<App>? _apps;
     private List<Conversion>? _all;
+    private int? _seen;
 
     public async Task<bool> IsUsableAsync(Conversion conversion, CancellationToken ct) => await RejectAsync(conversion, ct) is null;
 
     /// <summary>可用回 null；整合沒在運作回 404（和不存在相同），整合讀不出來回 409。</summary>
     public async Task<ServiceResult?> RejectAsync(Conversion conversion, CancellationToken ct)
     {
+        if (epoch.RequestChanged(ref _seen))   // 定義跟著請求換代重讀（#638）
+        {
+            _rejected.Clear();
+            (_rows, _apps, _all) = (null, null, null);
+        }
         if (_rejected.TryGetValue(conversion.Key, out var known)) return known;
         _rows ??= (await apps.ListIntegrationsAsync(ct)).ToList();
         ServiceResult? rejected = null;

@@ -17,9 +17,11 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 查表的讀取（s2g1 C-01）。本模組與表頭的值以 Field.Key 為鍵。一般情形照操作者對查表模組的讀取權、資料範圍與欄位可見度
 /// （看不到當成沒查到）；AsSystem 時只讀需要的那一個值，不看權限。
 /// </summary>
-public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, IRecordGate gate, Common.Time.IBusinessTime time)
+public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, IRecordGate gate, Common.Time.IBusinessTime time,
+    GrantEpoch epoch)
 {
     private readonly Dictionary<long, Module?> _modules = new();
+    private int? _seen;
 
     public static string KeyOfField(long fieldId) => $"f_{fieldId.ToString(CultureInfo.InvariantCulture)}";
 
@@ -122,6 +124,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
 
     public async Task<Module?> ModuleAsync(long moduleId, CancellationToken ct)
     {
+        if (epoch.RequestChanged(ref _seen)) _modules.Clear();   // 定義跟著請求換代重讀（#638）
         if (!_modules.TryGetValue(moduleId, out var module))
             _modules[moduleId] = module = await modules.GetByIdAsync(moduleId, includeChildren: true, ct);
         return module;

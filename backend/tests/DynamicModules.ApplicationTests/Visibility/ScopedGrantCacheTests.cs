@@ -13,6 +13,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Module = DynamicModules.Domain.Entities.Dynamic.Module;
 
 namespace DynamicModules.ApplicationTests.Visibility;
 
@@ -44,6 +45,18 @@ public class ScopedGrantCacheTests
         typeof(DynamicModules.Application.Dynamic.McpService.Design.McpAiVisibility)
     ];
 
+    /// <summary>模組定義：換請求時追蹤中的會放掉重讀（<see cref="IUnitOfWork.ForgetDefinitions"/>），服務自己記住的那份也要一起換，否則又是一半新一半舊。</summary>
+    private static readonly Type[] DefinitionTypes =
+    [
+        typeof(Module), typeof(Block), typeof(Field), typeof(FieldOption), typeof(Workflow), typeof(DynamicProgram),
+        typeof(App), typeof(AppIntegration), typeof(ModuleEvent), typeof(Conversion), typeof(ApprovalFlow)
+    ];
+
+    private static readonly Dictionary<string, string> DefinitionExempt = new()
+    {
+        ["DueMarks"] = "U5 範圍，#638 不含",
+    };
+
     private static ServiceCollection Services()
     {
         var services = new ServiceCollection();
@@ -58,18 +71,18 @@ public class ScopedGrantCacheTests
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     /// <summary>注入的服務不算自己存的東西（它自己會被掃到）；我們的資料型別往裡面找，授權包在快照裡也算（<see cref="PeriodLockSnapshot"/>）。</summary>
-    private static bool HoldsGrant(Type t, IReadOnlySet<Type> services, HashSet<Type> seen)
+    private static bool HoldsGrant(Type t, IReadOnlySet<Type> services, HashSet<Type> seen, Type[] kinds)
     {
-        if (GrantTypes.Any(g => g.IsAssignableFrom(t))) return true;
+        if (kinds.Any(g => g.IsAssignableFrom(t))) return true;
         if (services.Contains(t) || !seen.Add(t)) return false;
-        if (t.IsArray) return HoldsGrant(t.GetElementType()!, services, seen);
-        if (t.IsGenericType && !typeof(Delegate).IsAssignableFrom(t) && t.GetGenericArguments().Any(a => HoldsGrant(a, services, seen))) return true;
+        if (t.IsArray) return HoldsGrant(t.GetElementType()!, services, seen, kinds);
+        if (t.IsGenericType && !typeof(Delegate).IsAssignableFrom(t) && t.GetGenericArguments().Any(a => HoldsGrant(a, services, seen, kinds))) return true;
         return t.Assembly.GetName().Name!.StartsWith("DynamicModules.", StringComparison.Ordinal) && !t.IsEnum && !t.IsInterface
-            && t.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, seen));
+            && t.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, seen, kinds));
     }
 
-    private static bool KeepsGrant(Type service, IReadOnlySet<Type> services) =>
-        service.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, []));
+    private static bool KeepsGrant(Type service, IReadOnlySet<Type> services, Type[] kinds) =>
+        service.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, [], kinds));
 
     private static bool UsesEpoch(Type t) => t.GetConstructors().SelectMany(c => c.GetParameters()).Any(p => p.ParameterType == typeof(GrantEpoch));
 
@@ -77,9 +90,18 @@ public class ScopedGrantCacheTests
     public void V638_ScopedServicesKeepingGrants_FollowTheEpoch()
     {
         var services = Services().Select(s => s.ServiceType).ToHashSet();
-        var keeping = ScopedServices().Where(t => KeepsGrant(t, services)).ToList();
+        var keeping = ScopedServices().Where(t => KeepsGrant(t, services, GrantTypes)).ToList();
         keeping.Should().Contain([typeof(RollupSourceMasks), typeof(PeriodLockIndex)], "掃描要掃得到已知的快取，含授權包在快照型別裡的");
         keeping.Where(t => !UsesEpoch(t) && !Exempt.ContainsKey(t.Name)).Select(t => t.Name).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void V638_ScopedServicesKeepingDefinitions_FollowTheEpoch()
+    {
+        var services = Services().Select(s => s.ServiceType).ToHashSet();
+        var keeping = ScopedServices().Where(t => KeepsGrant(t, services, DefinitionTypes)).ToList();
+        keeping.Should().Contain([typeof(DynamicModules.Application.Dynamic.References.LookupReader), typeof(DynamicModules.Application.Dynamic.TraceService.TraceGraph)]);
+        string.Join("、", keeping.Where(t => !UsesEpoch(t) && !DefinitionExempt.ContainsKey(t.Name)).Select(t => t.Name)).Should().BeEmpty();
     }
 
     [Fact]

@@ -5,7 +5,6 @@ namespace DynamicModules.Domain.Repositories.Dynamic;
 public interface IPermissionRepository
 {
     /// <summary>載入該模組、該使用者所屬群組的權限列；使用者不存在回 null。</summary>
-    /// <remarks>模組在 <paramref name="module"/> 讀出之後已停用也回 null（#638）：和讀不到使用者一樣，呼叫端不放行。</remarks>
     Task<PermissionInputs?> LoadInputsAsync(string userId, Module module, CancellationToken ct);
 
     /// <summary>

@@ -23,12 +23,21 @@ public sealed record CatchUpOption(string Event, Domain.ValueObjects.I18nText Na
 /// </summary>
 public class CatchUpPlanner(
     IAppRepository apps, IEventRepository events, IntegrationReconciler reconciler, EffectApplier applier, IModuleRepository modules,
-    IRecordRepository records, IDynamicAccessGuard guard, WorkflowEnforcer workflow, EventWhen eventWhen)
+    IRecordRepository records, IDynamicAccessGuard guard, WorkflowEnforcer workflow, EventWhen eventWhen, GrantEpoch epoch)
 {
     private List<AppIntegration>? _rows;
     private List<App>? _apps;
     /// <summary>(a) 的結果依整合快取：候選查詢逐筆判斷時同一個整合只推導一次。</summary>
     private readonly Dictionary<(long, string), bool> _running = [];
+    private int? _seen;
+
+    /// <summary>定義跟著請求換代重讀（#638）。</summary>
+    private void Renew()
+    {
+        if (!epoch.RequestChanged(ref _seen)) return;
+        (_rows, _apps) = (null, null);
+        _running.Clear();
+    }
 
     /// <summary>有 catchUp、而且由某個已安裝整合登記的事件；否則 null（呼叫端回 404）。</summary>
     public async Task<CatchUpTarget?> FindAsync(string eventKey, CancellationToken ct) =>
@@ -36,6 +45,7 @@ public class CatchUpPlanner(
 
     private async Task<CatchUpTarget?> TargetOfAsync(ModuleEvent ev, CancellationToken ct)
     {
+        Renew();
         _rows ??= await apps.ListIntegrationsAsync(ct);
         var row = _rows.FirstOrDefault(r => r.Installed && IntegrationRegistry.Items(r)?.Events.Contains(ev.Key) == true);
         if (row is null) return null;
@@ -58,6 +68,7 @@ public class CatchUpPlanner(
     {
         var def = t.Event.Definition;
         // (a) 整合目前推導為 Active
+        Renew();
         if (!_running.TryGetValue((t.Row.AppId, t.Row.Code), out var running))
             _running[(t.Row.AppId, t.Row.Code)] = running = t.Row.Status != IntegrationStatus.Blocked
                 && (await reconciler.CurrentTargetAsync(t.Owner, t.Row, t.Decl, t.Apps, ct)).Target == IntegrationTarget.Run;

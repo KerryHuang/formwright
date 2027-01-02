@@ -21,10 +21,11 @@ namespace DynamicModules.Application.Dynamic.References;
 /// </summary>
 public sealed class ReferenceLockStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard,
-    LookupReader reader, ISystemIdentity system, ErrorAudience audience)
+    LookupReader reader, ISystemIdentity system, ErrorAudience audience, GrantEpoch epoch)
     : IWriteStage
 {
     private IReadOnlyList<Module>? _all;
+    private int? _seen;
 
     public int Order => 9;
 
@@ -74,6 +75,7 @@ public sealed class ReferenceLockStage(
     /// </summary>
     private async Task<ServiceResult?> UsedLookupRowAsync(JournalEntry e, CancellationToken ct)
     {
+        if (epoch.RequestChanged(ref _seen)) _all = null;   // 定義跟著請求換代重讀（#638）
         _all ??= await modules.ListWithFieldsAsync(ct);
         var before = RecordValueProcessor.Parse(e.BeforeValues!);
         var after = e.AfterDeleted ? null : RecordValueProcessor.Parse(e.AfterValues);

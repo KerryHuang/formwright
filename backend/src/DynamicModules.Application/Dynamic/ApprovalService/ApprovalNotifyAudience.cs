@@ -35,7 +35,7 @@ public sealed class ApprovalNotifyAudience(
         _inputs.Clear();
         _openActors.Clear();
         _rollupBatch = await sources.PrepareAsync(module, userIds, ct);
-        _programActive[module.ProgramCode] = await programs.IsActiveAsync(module.ProgramCode, ct);
+        _programActive[module.ProgramCode] = await programs.GetAsync(module.ProgramCode, ct) is { Active: true };
         foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, module, ct)) _inputs[(module.Id, id)] = inputs;
         _openActors[record.Id] = await repo.ListOpenActorsAsync(record.Id, ct);
     }
@@ -105,7 +105,7 @@ public sealed class ApprovalNotifyAudience(
     private async Task<(PermissionInputs Inputs, RollupSourceMask? Mask)?> LoadAsync(Module module, string userId, CancellationToken ct)
     {
         if (!module.IsReadable()) return null;
-        if (!(_programActive.TryGetValue(module.ProgramCode, out var active) ? active : await programs.IsActiveAsync(module.ProgramCode, ct))) return null;
+        if (!(_programActive.TryGetValue(module.ProgramCode, out var active) ? active : await programs.GetAsync(module.ProgramCode, ct) is { Active: true })) return null;
         var inputs = _inputs.TryGetValue((module.Id, userId), out var cached) ? cached : await permissions.LoadInputsAsync(userId, module, ct);
         if (inputs is null) return null;
         // 通知是給人看的：權限輸入被 ChannelPermissionRepository 依「觸發者」的通道標 AiMasked，不能影響收件人（審查 Y1）
@@ -117,7 +117,7 @@ public sealed class ApprovalNotifyAudience(
     /// <summary>簽核管理員（ApprovalReader.IsManagerAsync）：模組可讀、Approve 動作軸、記錄在 Approve 的資料範圍內。</summary>
     private async Task<bool> IsManagerAsync(Module module, PermissionInputs inputs, RollupSourceMask? mask, Record record, CancellationToken ct)
     {
-        if (inputs.Latest(module).Status == ModuleStatus.Closed) return false;   // 已關閉的模組 guard 對 Approve 軸一律拒（ClosedBlocks）
+        if (module.Status == ModuleStatus.Closed) return false;   // 已關閉的模組 guard 對 Approve 軸一律拒（ClosedBlocks）
         var approve = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Approve);
         return approve.Can(PermissionAction.Approve) && await records.InScopeAsync(approve, record, ct);
     }

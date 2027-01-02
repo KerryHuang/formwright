@@ -3,6 +3,7 @@ using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace DynamicModules.Persistence;
 
@@ -20,6 +21,58 @@ public class UnitOfWork(DynamicDbContext db, IWriteJournal journal) : IUnitOfWor
         if (db.ChangeTracker.HasChanges()) return false;
         db.ChangeTracker.Clear();
         return true;
+    }
+
+    /// <summary>定義的實體與它屬於哪一組；上層排前面，放掉時先放上層，才不會把下層從還在追蹤的上層集合裡拿掉。</summary>
+    private static (int Order, (string Kind, object Id) Group)? DefinitionOf(object entity, IReadOnlyDictionary<long, long> moduleOfField) => entity switch
+    {
+        Module m => (0, ("module", m.Id)),
+        Block b => (1, ("module", b.ModuleId)),
+        Field f => (2, ("module", f.ModuleId)),
+        FieldOption o => (3, moduleOfField.TryGetValue(o.FieldId, out var module) ? ("module", module) : ("field", o.FieldId)),
+        Rule r => (1, ("module", r.ModuleId)),
+        Workflow w => (1, ("module", w.ModuleId)),
+        App a => (0, ("app", a.Id)),
+        AppModule a => (1, ("app", a.AppId)),
+        AppReport a => (1, ("app", a.AppId)),
+        AppIntegration a => (1, ("app", a.AppId)),
+        DynamicProgram p => (0, ("program", p.ProgramCode)),
+        ModuleEvent e => (0, ("event", e.Id)),
+        Conversion c => (0, ("conversion", c.Id)),
+        ApprovalFlow f => (0, ("flow", f.Id)),
+        _ => null
+    };
+
+    public void ForgetDefinitions()
+    {
+        if (db.Database.CurrentTransaction is not null) return;
+        var tracker = db.ChangeTracker;
+        var (autoDetect, cascade, orphans) = (tracker.AutoDetectChangesEnabled, tracker.CascadeDeleteTiming, tracker.DeleteOrphansTiming);
+        tracker.AutoDetectChangesEnabled = false;   // 不為了這件事全掃：只偵測定義本身
+        try
+        {
+            var found = Definitions();
+            if (found.Count == 0) return;
+            foreach (var (entry, _, _) in found) entry.DetectChanges();
+            found = Definitions();   // 偵測時可能收進剛加進集合、還沒存的子項
+            var unsaved = found.Where(x => x.Entry.State != EntityState.Unchanged).Select(x => x.Group).ToHashSet();
+            // 預設會連帶放掉引用它的實體（清單檢視、模組政策…），那些可能有未存的修改
+            (tracker.CascadeDeleteTiming, tracker.DeleteOrphansTiming) = (CascadeTiming.Never, CascadeTiming.Never);
+            foreach (var (entry, _, group) in found.OrderBy(x => x.Order))
+                if (!unsaved.Contains(group)) entry.State = EntityState.Detached;
+        }
+        finally
+        {
+            (tracker.AutoDetectChangesEnabled, tracker.CascadeDeleteTiming, tracker.DeleteOrphansTiming) = (autoDetect, cascade, orphans);
+        }
+
+        List<(EntityEntry Entry, int Order, (string, object) Group)> Definitions()
+        {
+            var entries = tracker.Entries().ToList();
+            var moduleOfField = entries.Select(e => e.Entity).OfType<Field>().Where(f => f.Id != 0).ToDictionary(f => f.Id, f => f.ModuleId);
+            return entries.Select(e => (Entry: e, Of: DefinitionOf(e.Entity, moduleOfField))).Where(x => x.Of is not null)
+                .Select(x => (x.Entry, x.Of!.Value.Order, x.Of.Value.Group)).ToList();
+        }
     }
 
     public async Task CommitAsync(CancellationToken ct)

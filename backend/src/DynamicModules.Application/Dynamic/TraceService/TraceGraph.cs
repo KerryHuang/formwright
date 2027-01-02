@@ -21,7 +21,7 @@ public sealed record TraceDoc(Record Record, Module Module, bool Cancelled);
 /// 一般參照不是追溯。只看直接上下游，不沿鏈。請求範圍：拓撲第一次用到才載入，同一請求共用。
 /// </summary>
 public sealed class TraceGraph(IConversionRepository conversions, IModuleRepository modules, IRecordRepository records,
-    ILedgerRepository ledgers, IEventFactRepository facts)
+    ILedgerRepository ledgers, IEventFactRepository facts, Common.Security.GrantEpoch epoch)
 {
     private sealed record HeaderLink(long FieldId, long HolderModuleId, long UpstreamModuleId);
     private sealed record LineLink(long FieldId, long HolderModuleId, string UpstreamLineModuleKey);
@@ -32,9 +32,19 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
 
     private Topology? _topology;
     private readonly Dictionary<long, Module?> _modules = [];
+    private int? _seen;
+
+    /// <summary>定義跟著請求換代重讀（#638）。</summary>
+    private void Renew()
+    {
+        if (!epoch.RequestChanged(ref _seen)) return;
+        _topology = null;
+        _modules.Clear();
+    }
 
     private async Task<Topology> LoadAsync(CancellationToken ct)
     {
+        Renew();
         if (_topology is not null) return _topology;
         // 含停用模組：停用模組裡的下游仍存在，漏掉就會 fail-open（審查 M2；轉換的表頭連結本來就不看啟用狀態）
         var all = await modules.ListWithFieldsAsync(ct);
@@ -59,6 +69,7 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
 
     public async Task<Module?> ModuleAsync(long id, CancellationToken ct)
     {
+        Renew();
         if (!_modules.TryGetValue(id, out var m)) _modules[id] = m = await modules.GetByIdAsync(id, includeChildren: true, ct);
         return m;
     }

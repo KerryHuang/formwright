@@ -39,6 +39,7 @@ public class ApprovalGraphBatchConversionTests : ApprovalTestBase
 
         public void Discard() => inner.Discard();
         public bool DiscardIfSaved() => inner.DiscardIfSaved();
+        public void ForgetDefinitions() => inner.ForgetDefinitions();
     }
 
     private async Task<ApprovalGraphBatchConversion.Result> ConvertFailingOn(int failOn, Func<Exception>? error = null)
