@@ -14,6 +14,9 @@ public interface IModuleRepository
     /// <summary>以下三個依子層 Id 找出所屬模組（含全部子層，供 TouchVersion 與同模組檢查）。</summary>
     Task<Module?> GetByBlockIdAsync(long blockId, CancellationToken ct);
     Task<Module?> GetByFieldIdAsync(long fieldId, CancellationToken ct);
+    /// <summary>以下兩個給權限判斷用：資料庫現在的定義（含全部子層），不追蹤、也不看這個 scope 追蹤中的實體（#638）；呼叫端自己記住，不逐筆查。</summary>
+    Task<Module?> ReadByKeyAsync(string key, CancellationToken ct);
+    Task<Module?> ReadByFieldIdAsync(long fieldId, CancellationToken ct);
     Task<Module?> GetByOptionIdAsync(long optionId, CancellationToken ct);
     Task<HashSet<string>> ListUserIdsAsync(CancellationToken ct);
     /// <summary>所有模組（含未啟用）中、啟用中且指向該模組的參照欄位；來源模組只載入區塊與欄位。呼叫端自行過濾來源模組狀態。</summary>

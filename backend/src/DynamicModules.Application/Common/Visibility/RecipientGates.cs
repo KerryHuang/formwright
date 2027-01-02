@@ -57,11 +57,12 @@ public sealed class RecipientGates(
 
     private sealed class CachedPrograms(IProgramRepository inner) : IProgramRepository
     {
-        private readonly Dictionary<string, DynamicProgram?> _byCode = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _active = new(StringComparer.Ordinal);
 
-        public async Task<DynamicProgram?> GetAsync(string programCode, CancellationToken ct) =>
-            _byCode.TryGetValue(programCode, out var hit) ? hit : _byCode[programCode] = await inner.GetAsync(programCode, ct);
+        public async Task<bool> IsActiveAsync(string programCode, CancellationToken ct) =>
+            _active.TryGetValue(programCode, out var hit) ? hit : _active[programCode] = await inner.IsActiveAsync(programCode, ct);
 
+        public Task<DynamicProgram?> GetAsync(string programCode, CancellationToken ct) => throw new NotSupportedException("收件人的權限只讀");
         public Task<string> NextModuleProgramCodeAsync(CancellationToken ct) => throw new NotSupportedException("收件人的權限只讀");
         public void Add(DynamicProgram p) => throw new NotSupportedException("收件人的權限只讀");
     }

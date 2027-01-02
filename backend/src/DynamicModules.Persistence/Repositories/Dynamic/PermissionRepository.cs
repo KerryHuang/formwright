@@ -15,8 +15,8 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
         var (user, groupIds, groupPrivileges, userPrivilege) = await LoadProgramAsync(userId, module.ProgramCode, ct);
         if (user is null) return null;
 
-        var scopes = await db.Set<ModuleDataScope>().AsNoTracking()
-            .Where(s => s.ModuleId == module.Id && groupIds.Contains(s.GroupId)).ToListAsync(ct);
+        var (scopes, newer) = await ScopesAsync(module, groupIds, ct);
+        if (Withdrawn(module, newer)) return null;
         var fieldIds = db.Set<Field>().Where(f => f.ModuleId == module.Id).Select(f => f.Id);
         var fieldPermissions = await db.Set<FieldPermission>().AsNoTracking()
             .Where(p => groupIds.Contains(p.GroupId) && fieldIds.Contains(p.FieldId)).ToListAsync(ct);
@@ -32,8 +32,27 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
 
         return new PermissionInputs(user, groupIds, groupPrivileges, userPrivilege,
             scopes, fieldPermissions, optionScopes, new HashSet<string>(mates) { userId }, actionScopes, fieldGrants,
-            Org: await OrgIfNeededAsync(scopes, actionScopes, ct), SubjectVia: await SubjectViaAsync(module, ct));
+            Org: await OrgIfNeededAsync(scopes, actionScopes, ct), SubjectVia: await SubjectViaAsync(newer ?? module, ct), Newer: newer is null ? null : [newer]);
     }
+
+    /// <summary>
+    /// 這些群組的範圍列，連同模組定義的版次（同一次查詢，不多往返）：資料庫的版次比 <paramref name="module"/> 新，才另外讀現在的定義（#638）。
+    /// 影響權限的定義修改都會遞增版次（<see cref="Module.TouchVersion"/>）；這次交易自己改過、還沒存的版次只會更大，照用手上那份。
+    /// </summary>
+    private async Task<(List<ModuleDataScope> Scopes, Module? Newer)> ScopesAsync(Module module, List<long> groupIds, CancellationToken ct)
+    {
+        var found = await db.Set<Module>().AsNoTracking().Where(m => m.Id == module.Id)
+            .Select(m => new { m.Version, Scopes = db.Set<ModuleDataScope>().Where(s => s.ModuleId == m.Id && groupIds.Contains(s.GroupId)).ToList() })
+            .FirstOrDefaultAsync(ct);
+        if (found is null) return ([], null);
+        var newer = found.Version <= module.Version ? null
+            : await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
+                .FirstOrDefaultAsync(m => m.Id == module.Id, ct);
+        return (found.Scopes, newer);
+    }
+
+    /// <summary>呼叫端手上那份還可讀，實際上已經停用。</summary>
+    private static bool Withdrawn(Module module, Module? newer) => newer is not null && module.IsReadable() && !newer.IsReadable();
 
     /// <summary>範圍用到本部門系列才載入組織快照（HRM 設計 §8.1）；部門、使用者所屬部門、啟用中的使用者。</summary>
     private async Task<OrgSnapshot?> OrgIfNeededAsync(IEnumerable<ModuleDataScope> scopes, IEnumerable<ModuleActionScope> actionScopes, CancellationToken ct)
@@ -77,7 +96,8 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
             .Where(p => p.ProgramCode == module.ProgramCode && allGroups.Contains(p.GroupId)).ToListAsync(ct);
         var personals = (await db.Set<UserProgramPrivilege>().AsNoTracking()
             .Where(p => ids.Contains(p.UserId) && p.ProgramCode == module.ProgramCode).ToListAsync(ct)).GroupBy(p => p.UserId).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var scopes = await db.Set<ModuleDataScope>().AsNoTracking().Where(s => s.ModuleId == module.Id && allGroups.Contains(s.GroupId)).ToListAsync(ct);
+        var (scopes, newer) = await ScopesAsync(module, allGroups, ct);
+        if (Withdrawn(module, newer)) return ids.ToDictionary(id => id, _ => (PermissionInputs?)null, StringComparer.Ordinal);
         var fieldIds = db.Set<Field>().Where(f => f.ModuleId == module.Id).Select(f => f.Id);
         var fieldPermissions = await db.Set<FieldPermission>().AsNoTracking().Where(p => allGroups.Contains(p.GroupId) && fieldIds.Contains(p.FieldId)).ToListAsync(ct);
         var optionIds = db.Set<FieldOption>().Where(o => fieldIds.Contains(o.FieldId)).Select(o => o.Id);
@@ -86,7 +106,7 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
         var actionScopes = await db.Set<ModuleActionScope>().AsNoTracking().Where(s => s.ModuleId == module.Id && allGroups.Contains(s.GroupId)).ToListAsync(ct);
         var fieldGrants = await db.Set<FieldGrant>().AsNoTracking().Where(g => allGroups.Contains(g.GroupId) && fieldIds.Contains(g.FieldId)).ToListAsync(ct);
         var org = await OrgIfNeededAsync(scopes, actionScopes, ct);
-        var via = await SubjectViaAsync(module, ct);
+        var via = await SubjectViaAsync(newer ?? module, ct);
 
         foreach (var id in ids)
         {
@@ -97,7 +117,7 @@ public class PermissionRepository(DynamicDbContext db) : IPermissionRepository
             result[id] = new PermissionInputs(user, groupIds, privileges.Where(p => mine.Contains(p.GroupId)).ToList(), personals.GetValueOrDefault(id),
                 scopes.Where(s => mine.Contains(s.GroupId)).ToList(), fieldPermissions.Where(p => mine.Contains(p.GroupId)).ToList(), optionScopes, mates,
                 actionScopes.Where(s => mine.Contains(s.GroupId)).ToList(), fieldGrants.Where(g => mine.Contains(g.GroupId)).ToList(),
-                Org: org, SubjectVia: via);
+                Org: org, SubjectVia: via, Newer: newer is null ? null : [newer]);
         }
         return result;
     }

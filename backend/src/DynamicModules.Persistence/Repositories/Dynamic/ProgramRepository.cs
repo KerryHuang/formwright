@@ -23,5 +23,8 @@ public class ProgramRepository(DynamicDbContext db) : IProgramRepository
     public Task<DynamicProgram?> GetAsync(string programCode, CancellationToken ct) =>
         db.Set<DynamicProgram>().FirstOrDefaultAsync(p => p.ProgramCode == programCode, ct);
 
+    public Task<bool> IsActiveAsync(string programCode, CancellationToken ct) =>
+        db.Set<DynamicProgram>().AsNoTracking().AnyAsync(p => p.ProgramCode == programCode && p.Active, ct);
+
     public void Add(DynamicProgram p) => db.Set<DynamicProgram>().Add(p);
 }

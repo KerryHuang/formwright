@@ -113,6 +113,7 @@ public sealed class SetPeriodLockThroughHandler(
 
         await rowLocks.ExclusiveAsync(found!.Id, ct);
         await index.ReloadAsync(ct);
+        access.Forget();
         var group = await repository.GetTrackedAsync(request.Code, ct);
         if (group is null) return PeriodLockLookup.NotFound;
         if (request.RowVersion != group.RowVersion)

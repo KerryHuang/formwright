@@ -106,6 +106,12 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public Task<Module?> GetByFieldIdAsync(long fieldId, CancellationToken ct) =>
         WithChildren().FirstOrDefaultAsync(m => m.Blocks.Any(b => b.Fields.Any(f => f.Id == fieldId)), ct);
 
+    public Task<Module?> ReadByKeyAsync(string key, CancellationToken ct) =>
+        WithChildren().AsNoTracking().FirstOrDefaultAsync(m => m.Key == key, ct);
+
+    public Task<Module?> ReadByFieldIdAsync(long fieldId, CancellationToken ct) =>
+        WithChildren().AsNoTracking().FirstOrDefaultAsync(m => m.Blocks.Any(b => b.Fields.Any(f => f.Id == fieldId)), ct);
+
     public Task<Module?> GetByOptionIdAsync(long optionId, CancellationToken ct) =>
         WithChildren().FirstOrDefaultAsync(
             m => m.Blocks.Any(b => b.Fields.Any(f => f.Options.Any(o => o.Id == optionId))), ct);

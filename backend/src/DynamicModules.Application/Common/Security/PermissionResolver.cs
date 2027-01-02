@@ -30,7 +30,8 @@ public static class PermissionResolver
         Module module, PermissionInputs inputs, Module? accessModule = null, RollupSourceMask? sources = null,
         PermissionAction? forAction = null, Func<long, bool>? parentHidden = null)
     {
-        var grantSource = accessModule ?? module;
+        module = inputs.Latest(module);
+        var grantSource = accessModule is null ? module : inputs.Latest(accessModule);
         if (inputs.User.IsSystemAdmin)
         {
             var mine = ScopeExpansion.Expand([DataScope.Own], grantSource, inputs);
@@ -109,7 +110,8 @@ public static class PermissionResolver
     public static EffectivePermissions ResolveDetail(
         Module parent, Module child, PermissionInputs parentInputs, PermissionInputs childInputs, PermissionAction? forAction = null,
         RollupSourceMask? sources = null) =>
-        Resolve(child, DetailInputs(parentInputs, childInputs), parent, sources, forAction, ParentHiddenOf(parent, child, parentInputs, forAction));
+        Resolve(child, DetailInputs(parentInputs, childInputs), parent, sources, forAction,
+            ParentHiddenOf(parent, childInputs.Latest(child), parentInputs, forAction));
 
     /// <summary>
     /// 明細公式引用的表頭欄位是否隱藏（s3c K-03）：照使用者對表頭自己的權限算。parent 不是 child 的直接表頭（子表以最上層表頭授權）時，
@@ -126,7 +128,8 @@ public static class PermissionResolver
     /// <summary>明細的權限輸入：動作軸、資料範圍、Pricing 取表頭，欄位例外、選項範圍、限定可見取明細。</summary>
     public static PermissionInputs DetailInputs(PermissionInputs parentInputs, PermissionInputs childInputs) => parentInputs with
     {
-        FieldPermissions = childInputs.FieldPermissions, OptionScopes = childInputs.OptionScopes, FieldGrants = childInputs.FieldGrants
+        FieldPermissions = childInputs.FieldPermissions, OptionScopes = childInputs.OptionScopes, FieldGrants = childInputs.FieldGrants,
+        Newer = parentInputs.Newer is null ? childInputs.Newer : [.. parentInputs.Newer, .. childInputs.Newer ?? []]
     };
 
     private static HashSet<long> AiExcluded(Module module) =>

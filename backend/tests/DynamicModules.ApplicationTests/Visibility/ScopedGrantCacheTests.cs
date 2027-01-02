@@ -1,6 +1,7 @@
 using System.Reflection;
 using DynamicModules.Application;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.PeriodLockService;
 using DynamicModules.Application.Dynamic.PolicyService;
@@ -22,7 +23,11 @@ namespace DynamicModules.ApplicationTests.Visibility;
 public class ScopedGrantCacheTests
 {
     private static readonly Type[] GrantTypes =
-        [typeof(EffectivePermissions), typeof(PermissionInputs), typeof(RecordScope), typeof(TaskVisibility), typeof(FieldLock)];
+    [
+        typeof(EffectivePermissions), typeof(PermissionInputs), typeof(RecordScope), typeof(TaskVisibility), typeof(FieldLock), typeof(IModuleView),
+        typeof(ProgramPrivilege), typeof(ModuleDataScope), typeof(ModuleActionScope), typeof(FieldPermission), typeof(FieldOptionScope), typeof(FieldGrant),
+        typeof(UserGroupMapping), typeof(PeriodLockGrant)
+    ];
 
     private static readonly Dictionary<string, string> Exempt = new()
     {
@@ -35,29 +40,45 @@ public class ScopedGrantCacheTests
     private static readonly Type[] Listed =
     [
         typeof(RollupSourceMasks), typeof(TaskVisibilityService), typeof(TaskReportSource), typeof(DynamicAccessGuard), typeof(FieldLocks),
-        typeof(PeriodLockAccess), typeof(ConversionLineFilter), typeof(PolicyReader),
+        typeof(PeriodLockAccess), typeof(PeriodLockIndex), typeof(ConversionLineFilter), typeof(PolicyReader),
         typeof(DynamicModules.Application.Dynamic.McpService.Design.McpAiVisibility)
     ];
 
-    private static List<Type> ScopedServices()
+    private static ServiceCollection Services()
     {
         var services = new ServiceCollection();
         services.AddApplication();
-        return services.Where(s => s.Lifetime == ServiceLifetime.Scoped).SelectMany(s => new[] { s.ImplementationType, s.ServiceType })
-            .OfType<Type>().Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }).Distinct().ToList();
+        return services;
     }
 
-    private static bool HoldsGrant(Type t) =>
-        GrantTypes.Contains(t) || t.IsArray && HoldsGrant(t.GetElementType()!) || t.IsGenericType && t.GetGenericArguments().Any(HoldsGrant);
+    private static List<Type> ScopedServices() =>
+        Services().Where(s => s.Lifetime == ServiceLifetime.Scoped).SelectMany(s => new[] { s.ImplementationType, s.ServiceType })
+            .OfType<Type>().Where(t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }).Distinct().ToList();
+
+    private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+    /// <summary>注入的服務不算自己存的東西（它自己會被掃到）；我們的資料型別往裡面找，授權包在快照裡也算（<see cref="PeriodLockSnapshot"/>）。</summary>
+    private static bool HoldsGrant(Type t, IReadOnlySet<Type> services, HashSet<Type> seen)
+    {
+        if (GrantTypes.Any(g => g.IsAssignableFrom(t))) return true;
+        if (services.Contains(t) || !seen.Add(t)) return false;
+        if (t.IsArray) return HoldsGrant(t.GetElementType()!, services, seen);
+        if (t.IsGenericType && !typeof(Delegate).IsAssignableFrom(t) && t.GetGenericArguments().Any(a => HoldsGrant(a, services, seen))) return true;
+        return t.Assembly.GetName().Name!.StartsWith("DynamicModules.", StringComparison.Ordinal) && !t.IsEnum && !t.IsInterface
+            && t.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, seen));
+    }
+
+    private static bool KeepsGrant(Type service, IReadOnlySet<Type> services) =>
+        service.GetFields(Members).Any(f => HoldsGrant(f.FieldType, services, []));
 
     private static bool UsesEpoch(Type t) => t.GetConstructors().SelectMany(c => c.GetParameters()).Any(p => p.ParameterType == typeof(GrantEpoch));
 
     [Fact]
     public void V638_ScopedServicesKeepingGrants_FollowTheEpoch()
     {
-        var keeping = ScopedServices().Where(t => t.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
-            .Any(f => HoldsGrant(f.FieldType))).ToList();
-        keeping.Should().Contain(typeof(RollupSourceMasks), "掃描要掃得到已知的快取");
+        var services = Services().Select(s => s.ServiceType).ToHashSet();
+        var keeping = ScopedServices().Where(t => KeepsGrant(t, services)).ToList();
+        keeping.Should().Contain([typeof(RollupSourceMasks), typeof(PeriodLockIndex)], "掃描要掃得到已知的快取，含授權包在快照型別裡的");
         keeping.Where(t => !UsesEpoch(t) && !Exempt.ContainsKey(t.Name)).Select(t => t.Name).Should().BeEmpty();
     }
 

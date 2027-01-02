@@ -79,7 +79,7 @@ internal sealed record MasterGrantInput(
         var renewed = (reattached ?? []).Select(Field).ToDictionary(f => f.Id);
         return new Module
         {
-            Id = host.Id, Key = host.Key, ProgramCode = host.ProgramCode, NameI18n = host.NameI18n, TitleFieldId = host.TitleFieldId, TitleTemplate = host.TitleTemplate,
+            Id = host.Id, Version = host.Version, Key = host.Key, ProgramCode = host.ProgramCode, NameI18n = host.NameI18n, TitleFieldId = host.TitleFieldId, TitleTemplate = host.TitleTemplate,
             Status = host.Status, Kind = host.Kind, HostEntityKey = host.HostEntityKey, SubjectPersonFieldId = host.SubjectPersonFieldId,
             SubjectDepartmentFieldId = host.SubjectDepartmentFieldId,
             Blocks = [.. host.Blocks.Select(b => !b.Fields.Any(f => renewed.ContainsKey(f.Id)) ? b

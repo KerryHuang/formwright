@@ -18,6 +18,9 @@ public sealed class PeriodLockAccess(ICurrentUser user, IPermissionRepository pe
 
     public bool IsMcp => channel.Channel == RequestChannel.Mcp;
 
+    /// <summary>授權重讀時（取得列鎖之後）群組也要重讀，兩份才是同一時點。</summary>
+    public void Forget() => _who = null;
+
     public async Task<(bool Admin, IReadOnlySet<long> Groups)> WhoAsync(CancellationToken ct)
     {
         if (epoch.Moved(ref _seen)) _who = null;

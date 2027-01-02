@@ -5,6 +5,7 @@ using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.PeriodLockService;
 using DynamicModules.Application.Dynamic.PolicyService;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using DynamicModules.Application.Dynamic.ReportService;
 using DynamicModules.Application.Dynamic.TaskService;
@@ -75,13 +76,6 @@ public sealed class SameScopeRevocationTests(TestApp app) : IClassFixture<TestAp
         var link = await AddField(_admin, child, "reference", new { refTarget = new { kind = "module", key = parent } });
         var qty = await AddField(_admin, child, "decimal", new { scale = 0 });
         var total = await AddField(_admin, parent, "rollup", new { rollup = new { sourceFieldId = link.Id, function = "sum", aggregateFieldId = qty.Id } });
-        async Task<long> CreateAsync(string module, Dictionary<string, object?> values)
-        {
-            var res = await _admin.PostAsync($"{Base}/modules/{module}/records",
-                new StringContent(JsonSerializer.Serialize(new { values }), System.Text.Encoding.UTF8, "application/json"));
-            res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
-            return (await JsonOf(res)).GetProperty("id").GetInt64();
-        }
         var id = await CreateAsync(parent, new() { [await TitleKey(_admin, parent)] = "表頭" });
         await CreateAsync(child, new() { [await TitleKey(_admin, child)] = "來源", [link.Key] = id, [qty.Key] = 7 });
 
@@ -91,6 +85,143 @@ public sealed class SameScopeRevocationTests(TestApp app) : IClassFixture<TestAp
             read.IsSuccess.Should().BeTrue(read.Message);
             return JsonSerializer.SerializeToNode(read.Data, JsonSerializerOptions.Web)!["values"]!.AsObject().ContainsKey(total.Key);
         }, () => Readable(child, false), () => Readable(child, true));
+    }
+
+    /// <summary>
+    /// 彙總看不看得到，由來源模組、它的表頭、兩邊的欄位與 program 的定義決定：同一個 scope 前一個請求已經讀過（而且追蹤）這些定義，
+    /// 別的請求改了之後，下一個清單與單筆請求都要照新的定義遮。來源是明細模組，所以讀取權看它的表頭。
+    /// </summary>
+    [Theory]
+    [InlineData("read")]
+    [InlineData("sourceModule")]
+    [InlineData("headerModule")]
+    [InlineData("headerProgram")]
+    [InlineData("linkField")]
+    [InlineData("valueField")]
+    public async Task V638_RollupSource_DefinitionChanged(string change)
+    {
+        var (parent, _) = await ModuleAsync();
+        var (header, _) = await ModuleAsync();
+        var line = await CreateModule(_admin);
+        await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = header }, relation = "detail" });
+        var link = await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = parent } });
+        var qty = await AddField(_admin, line, "decimal", new { scale = 0 });
+        await Activate(_admin, line);
+        app.GrantBusinessGroups(line);
+        var total = await AddField(_admin, parent, "rollup", new { rollup = new { sourceFieldId = link.Id, function = "sum", aggregateFieldId = qty.Id } });
+        var id = await CreateAsync(parent, new() { [await TitleKey(_admin, parent)] = "主檔" });
+        await CreateAsync(header, new() { [await TitleKey(_admin, header)] = "來源單" },
+            new() { [line] = [new { values = new Dictionary<string, object> { [await TitleKey(_admin, line)] = "列", [link.Key] = id, [qty.Key] = 7 } }] });
+
+        void Allow(bool on) => Db(db =>
+        {
+            Module Of(string key) => db.Set<Module>().Single(m => m.Key == key);
+            switch (change)
+            {
+                case "read":
+                    var code = Of(header).ProgramCode;
+                    foreach (var p in db.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == code)) p.CanRead = on;
+                    break;
+                case "sourceModule": Of(line).Status = on ? ModuleStatus.Active : ModuleStatus.Inactive; break;
+                case "headerModule": Of(header).Status = on ? ModuleStatus.Active : ModuleStatus.Inactive; break;
+                case "headerProgram":
+                    var program = Of(header).ProgramCode;
+                    db.Set<DynamicProgram>().Single(p => p.ProgramCode == program).Active = on;
+                    break;
+                case "linkField": db.Set<Field>().Single(f => f.Id == link.Id).Status = on ? FieldStatus.Active : FieldStatus.Inactive; break;
+                case "valueField": db.Set<Field>().Single(f => f.Id == qty.Id).VisibilityRestricted = !on; break;
+            }
+        });
+        await SameScopeAsync("sales01", async sp =>
+        {
+            var inList = (await ListAsync(sp, parent)).Single()["values"]!.AsObject().ContainsKey(total.Key);
+            var read = await sp.GetRequiredService<ISender>().Send(new GetRecordRequest(id));
+            read.IsSuccess.Should().BeTrue(read.Message);
+            Json(read.Data)["values"]!.AsObject().ContainsKey(total.Key).Should().Be(inList, "清單與單筆一致");
+            return inList;
+        }, () => Allow(false), () => Allow(true));
+    }
+
+    /// <summary>被讀寫的模組自己的定義也一樣：關閉後不能再新增、欄位改成限定可見後清單不帶它。改定義一律遞增版次，和設計器相同。</summary>
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("restricted")]
+    [InlineData("program")]
+    public async Task V638_OwnModule_DefinitionChanged(string change)
+    {
+        var (key, _) = await ModuleAsync();
+        var note = await AddField(_admin, key, "text");
+        var title = await TitleKey(_admin, key);
+        await CreateAsync(key, new() { [title] = "一筆", [note.Key] = "內容" });
+        void Allow(bool on) => Db(db =>
+        {
+            var module = db.Set<Module>().Single(m => m.Key == key);
+            if (change == "closed") module.Status = on ? ModuleStatus.Active : ModuleStatus.Closed;
+            if (change == "restricted") db.Set<Field>().Single(f => f.Id == note.Id).VisibilityRestricted = !on;
+            if (change == "program") db.Set<DynamicProgram>().Single(p => p.ProgramCode == module.ProgramCode).Active = on;
+            module.TouchVersion("admin", new DateTime(2026, 1, 1));
+        });
+        await SameScopeAsync("sales01", async sp =>
+        {
+            if (change == "restricted") return (await ListAsync(sp, key)).Single()["values"]!.AsObject().ContainsKey(note.Key);
+            var values = new Dictionary<string, JsonElement?> { [title] = JsonSerializer.SerializeToElement("新的") };
+            var created = await sp.GetRequiredService<ISender>().Send(new DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord.CreateRecordRequest(key, values));
+            return created.IsSuccess;
+        }, () => Allow(false), () => Allow(true));
+    }
+
+    /// <summary>讀取次數：同一個 scope 第二次請求不比第一次多，也不隨筆數成長（改用不追蹤的讀取之後沒有變成逐筆查）。</summary>
+    [Fact]
+    public async Task V638_ListReads_DoNotGrow()
+    {
+        var count = new OrderAmendTests.SelectCounter();
+        using var counted = new TestApp();
+        counted.Interceptors.Add(count);
+        await new SameScopeRevocationTests(counted).ListReadsAsync(count);
+    }
+
+    private async Task ListReadsAsync(OrderAmendTests.SelectCounter count)
+    {
+        var (parent, _) = await ModuleAsync();
+        var (child, _) = await ModuleAsync();
+        var link = await AddField(_admin, child, "reference", new { refTarget = new { kind = "module", key = parent } });
+        var qty = await AddField(_admin, child, "decimal", new { scale = 0 });
+        await AddField(_admin, parent, "rollup", new { rollup = new { sourceFieldId = link.Id, function = "sum", aggregateFieldId = qty.Id } });
+        var title = await TitleKey(_admin, parent);
+        await CreateAsync(parent, new() { [title] = "0" });
+
+        using var acting = ActingScope.Begin("sales01");
+        using var scope = app.Services.CreateScope();
+        async Task<int> ReadsAsync(int rows)
+        {
+            count.Take();
+            (await ListAsync(scope.ServiceProvider, parent)).Should().HaveCount(rows);
+            return count.Take();
+        }
+        var first = await ReadsAsync(1);
+        var second = await ReadsAsync(1);
+        for (var i = 1; i < 20; i++) await CreateAsync(parent, new() { [title] = $"{i}" });
+        var many = await ReadsAsync(20);
+        first.Should().BePositive();
+        second.Should().BeLessThanOrEqualTo(first, "第二個請求重查的和第一個一樣多");
+        many.Should().Be(second, "20 筆和 1 筆一樣多");
+    }
+
+    private async Task<long> CreateAsync(string module, Dictionary<string, object?> values, Dictionary<string, object[]>? details = null)
+    {
+        var res = await _admin.PostAsync($"{Base}/modules/{module}/records",
+            new StringContent(JsonSerializer.Serialize(new { values, details = details ?? [] }), System.Text.Encoding.UTF8, "application/json"));
+        res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    private static JsonNode Json(object? data) => JsonSerializer.SerializeToNode(data, JsonSerializerOptions.Web)!;
+
+    private static async Task<IReadOnlyList<JsonNode>> ListAsync(IServiceProvider sp, string module)
+    {
+        var res = await sp.GetRequiredService<ISender>().Send(new GetPagedRecordsRequest(module, 1, 50, null, [], [], null));
+        res.IsSuccess.Should().BeTrue(res.Message);
+        return Json(res.Data).AsObject().Select(p => p.Value).OfType<JsonArray>().Single(a => a.Count == 0 || a[0] is JsonObject o && o.ContainsKey("values")).ToList()!;
     }
 
     [Fact]
@@ -121,6 +252,40 @@ public sealed class SameScopeRevocationTests(TestApp app) : IClassFixture<TestAp
                 (await sp.GetRequiredService<PeriodLockAccess>().WhoAsync(default)).Groups.Contains(group)),
             () => Db(db => db.Set<UserGroupMapping>().RemoveRange(db.Set<UserGroupMapping>().Where(m => m.UserId == "sales01" && m.GroupId == group))),
             () => Db(db => db.Set<UserGroupMapping>().Add(new UserGroupMapping { UserId = "sales01", GroupId = group })));
+    }
+
+    /// <summary>期間鎖定的授權由兩份資料組成（使用者的群組、鎖定組的名單）：撤掉任一份，同 scope 的下一個清單、預覽、歷程請求都要看不到。</summary>
+    [Theory]
+    [InlineData("grant")]
+    [InlineData("member")]
+    public async Task V638_PeriodLock_ListPreviewAndHistory(string revoked)
+    {
+        long group = 0;
+        Db(db => group = db.Set<UserGroupMapping>().Where(m => m.UserId == "sales01").Select(m => m.GroupId).First());
+        var rig = new PeriodLocks.PeriodLockRig(app);
+        var doc = await rig.SetupAsync(lockGroups: [group]);
+        void Allow(bool on) => Db(db =>
+        {
+            if (revoked == "member")
+            {
+                if (on) db.Set<UserGroupMapping>().Add(new UserGroupMapping { UserId = "sales01", GroupId = group });
+                else db.Set<UserGroupMapping>().RemoveRange(db.Set<UserGroupMapping>().Where(m => m.UserId == "sales01" && m.GroupId == group));
+                return;
+            }
+            var id = db.Set<PeriodLockGroup>().Single(g => g.Code == doc.Code).Id;
+            if (on) db.Set<PeriodLockGrant>().Add(new PeriodLockGrant { GroupId = id, UserGroupId = group, CanLock = true });
+            else db.Set<PeriodLockGrant>().RemoveRange(db.Set<PeriodLockGrant>().Where(g => g.GroupId == id));
+        });
+        await SameScopeAsync("sales01", async sp =>
+        {
+            var sender = sp.GetRequiredService<ISender>();
+            var list = await sender.Send(new ListPeriodLocksRequest());
+            list.IsSuccess.Should().BeTrue(list.Message);
+            var listed = ((PeriodLockListResponse)list.Data!).Groups.Any(g => g.Code == doc.Code);
+            (await sender.Send(new PreviewPeriodLockRequest(doc.Code, new DateOnly(2020, 1, 31)))).IsSuccess.Should().Be(listed, "預覽");
+            (await sender.Send(new GetPeriodLockHistoryRequest(doc.Code, 1, 5))).IsSuccess.Should().Be(listed, "歷程");
+            return listed;
+        }, () => Allow(false), () => Allow(true));
     }
 
     [Fact]

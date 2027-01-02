@@ -30,7 +30,7 @@ public class MatchDisclosure(IPermissionRepository permissions, IProgramReposito
     public async Task<EffectivePermissions?> ModuleViewAsync(Module module, CancellationToken ct)
     {
         if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return null;
-        if (await programs.GetAsync(module.ProgramCode, ct) is not { Active: true }) return null;
+        if (!await programs.IsActiveAsync(module.ProgramCode, ct)) return null;
         var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
         if (inputs is null) return null;
         var (ok, mask) = await sources.LoadAsync(module, inputs, user.UserId, ct);

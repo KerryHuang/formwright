@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -13,25 +14,21 @@ namespace DynamicModules.Application.Dynamic.PeriodLockService;
 public sealed record PeriodLockHit(PeriodLockGroup Group, Field DateField, DateOnly Date);
 
 /// <summary>
-/// 一個請求內的期間鎖定對照（scoped，s3b 設計 §4.5「快取」）：鎖定組、成員、授權只讀一次；Demo 產生器在同一個 scope 連送請求時，
-/// 寫入日誌換代就重讀。讀不到（例外）就讓呼叫端失敗，不當成「沒有鎖定」（§4.7 不 fail-open）。
+/// 一個請求內的期間鎖定對照（scoped，s3b 設計 §4.5「快取」）：鎖定組、成員、授權只讀一次，和 <see cref="PeriodLockAccess"/> 的群組一起換代
+/// （<see cref="GrantEpoch"/>，#638）——只換其中一份會拿新的群組比舊的授權。讀不到（例外）就讓呼叫端失敗，不當成「沒有鎖定」（§4.7 不 fail-open）。
 /// </summary>
 public sealed class PeriodLockIndex(
-    IPeriodLockRepository repository, IModuleRepository modules, IRecordRepository records, CachedSystemPolicy system, IWriteJournal journal)
+    IPeriodLockRepository repository, IModuleRepository modules, IRecordRepository records, CachedSystemPolicy system, GrantEpoch epoch)
 {
     private PeriodLockSnapshot? _snapshot;
-    private int _generation = -1;
+    private (int, int)? _seen;
 
     public TimeSpan BusinessOffset => system.BusinessOffset;
 
     public async Task<PeriodLockSnapshot> SnapshotAsync(CancellationToken ct)
     {
-        if (_snapshot is null || _generation != journal.Generation)
-        {
-            _snapshot = await repository.LoadAsync(ct);
-            _generation = journal.Generation;
-        }
-        return _snapshot;
+        if (epoch.Moved(ref _seen)) _snapshot = null;
+        return _snapshot ??= await repository.LoadAsync(ct);
     }
 
     /// <summary>重新讀（鎖定、解鎖、改定義之後，或後盾取得列鎖之後要看最新提交值）。</summary>

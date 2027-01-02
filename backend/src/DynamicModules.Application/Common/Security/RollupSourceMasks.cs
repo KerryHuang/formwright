@@ -45,7 +45,7 @@ public sealed class RollupSourceBatch
 
 /// <remarks>
 /// scoped：同一個 request 內（<see cref="GrantEpoch"/>）記住來源模組（以來源參照欄位為鍵）、來源模組的原始權限輸入（以使用者與來源模組為鍵）與使用者清單，
-/// 重複算同一模組不再重查（#83）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
+/// 重複算同一模組不再重查（#83）。來源的定義與 program 一律讀資料庫現在的值、不拿追蹤中的實體（#638）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
 /// </remarks>
 public sealed class RollupSourceMasks(
     IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry,
@@ -86,7 +86,7 @@ public sealed class RollupSourceMasks(
         {
             var cfg = f.Config.Rollup!;
             if (!batch.Sources.TryGetValue(cfg.SourceFieldId, out var source))
-                batch.Sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
+                batch.Sources[cfg.SourceFieldId] = source = await modules.ReadByFieldIdAsync(cfg.SourceFieldId, ct);
             if (source is null) continue;
             batch.Programs[source.ProgramCode] = await ProgramActiveAsync(source.ProgramCode, null, ct);
             if (loadedInputs.Add(source.Id))
@@ -95,7 +95,7 @@ public sealed class RollupSourceMasks(
             if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
             {
                 if (!batch.Parents.TryGetValue(parentKey, out var parent))
-                    batch.Parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+                    batch.Parents[parentKey] = parent = await modules.ReadByKeyAsync(parentKey, ct);
                 if (parent is not null) batch.Programs[parent.ProgramCode] = await ProgramActiveAsync(parent.ProgramCode, null, ct);
                 if (parent is not null && loadedInputs.Add(parent.Id))
                     foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, parent, ct)) batch.Inputs[(parent.Id, id)] = inputs;
@@ -121,7 +121,8 @@ public sealed class RollupSourceMasks(
         RollupSourceBatch? batch = null, bool approvalGrant = false, Module? root = null)
     {
         Sync();
-        var grant = root ?? module;
+        module = inputs.Latest(module);
+        var grant = root is null ? module : inputs.Latest(root);
         if (inputs.User.IsSystemAdmin && !inputs.AiMasked) return (true, null);
         var rollups = NeedingRollups(module);
         if (rollups.Count == 0) return (true, null);
@@ -136,7 +137,7 @@ public sealed class RollupSourceMasks(
             var cfg = f.Config.Rollup!;
             if (batch is null || !batch.Sources.TryGetValue(cfg.SourceFieldId, out var source))
                 if (!_sources.TryGetValue(cfg.SourceFieldId, out source))
-                    _sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
+                    _sources[cfg.SourceFieldId] = source = await modules.ReadByFieldIdAsync(cfg.SourceFieldId, ct);
             var sourceField = source?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == cfg.SourceFieldId);
             // 來源參照欄位停用：彙總設定已失效（重新啟用前要重驗），同來源找不到，隱藏（含無條件筆數彙總，#156 審查必修 3）
             if (source is null || sourceField is not { Status: FieldStatus.Active })
@@ -166,7 +167,7 @@ public sealed class RollupSourceMasks(
                 {
                     if (batch is null || !batch.Parents.TryGetValue(parentKey, out var parent))
                         if (!_parents.TryGetValue(parentKey, out parent))
-                            _parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+                            _parents[parentKey] = parent = await modules.ReadByKeyAsync(parentKey, ct);
                     if (!parent.IsReadable() || !await ProgramActiveAsync(parent.ProgramCode, batch, ct)) readable = false;
                     else if (await InputsAsync(parent) is not { } parentInputs) return (false, null);
                     else readable = PermissionResolver.ResolveDetail(parent, source, parentInputs, sourceInputs).Can(PermissionAction.Read);
@@ -227,7 +228,7 @@ public sealed class RollupSourceMasks(
     {
         if (batch is not null && batch.Programs.TryGetValue(programCode, out var preloaded)) return preloaded;
         if (!_programs.TryGetValue(programCode, out var active))
-            _programs[programCode] = active = await programs.GetAsync(programCode, ct) is { Active: true };
+            _programs[programCode] = active = await programs.IsActiveAsync(programCode, ct);
         return active;
     }
 
