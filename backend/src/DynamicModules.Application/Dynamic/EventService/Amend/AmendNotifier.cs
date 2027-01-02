@@ -64,10 +64,15 @@ public sealed class AmendNotifier(
                 if (await LineAsync(notice, target, reader, targetView, seen?.GetValueOrDefault(notice.TargetId), ct) is { } text) lines.Add(text);
                 else hidden.Add(notice.Reopen is null ? MessageText.AmendNoticeHiddenRecord : MessageText.AmendNoticeHiddenChange);
             if (hidden.Contains(MessageText.AmendNoticeHiddenRecord)) lines.Add(MessageRef.Of(MessageText.AmendNoticeHiddenRecord));   // 看不到的下游只說一次，不說有幾筆
-            if (hidden.Contains(MessageText.AmendNoticeHiddenChange) && _hinted.Add((amendment, userId))) lines.Add(MessageRef.Of(MessageText.AmendNoticeHiddenChange));
-            if (lines.Count == 0) continue;
+            var hint = hidden.Contains(MessageText.AmendNoticeHiddenChange) && !_hinted.Contains((amendment, userId));
+            if (lines.Count == 0 && !hint) continue;
             var texts = lines.Take(MaxLines).Select(l => l.Resolve(messages, lc)).ToList();
             if (lines.Count > MaxLines) texts.Add(messages.Get(lc, MessageText.TraceListMore, lines.Count));
+            if (hint)   // 附在截斷之後、不算進筆數；寫進這則通知了才算說過
+            {
+                texts.Add(messages.Get(lc, MessageText.AmendNoticeHiddenChange));
+                _hinted.Add((amendment, userId));
+            }
 
             object targetName = targetView is null ? MessageRef.Of(MessageText.AmendNoticeHiddenModule) : target.NameI18n;
             var title = sourceRow is not null && sourceView!.TitleVisible

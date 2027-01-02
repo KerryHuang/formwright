@@ -232,6 +232,71 @@ public partial class OrderAmendTests
         sent.Should().BeEquivalentTo(new Dictionary<string, int> { ["full"] = 3, ["source-qty-input"] = 2 });
     }
 
+    /// <summary>
+    /// 一般變更占滿行數時，隱藏的重新開立提示仍寫得進通知：附在截斷之後，「共 N 筆」只算一般變更；同一次變更的下一個事件不再重複。
+    /// 全部看得到的人照舊：重新開立是其中一筆，一起截斷、一起計數。
+    /// </summary>
+    [Theory]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(21)]
+    public async Task Notice_Reopen_HiddenHint_SurvivesTheLineLimit(int changes)   // #618
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        await AmendAsync(order, Qty(lines[0], 12));
+        WatchAs(new[] { "full", "source-qty-input" }.Select(k => (k, Audiences[k])));
+        var lineKeys = await _sales.KeysAsync(R.OrderLine);
+        var (qty, due) = (long.Parse(lineKeys["數量"][2..]), long.Parse(lineKeys["交期"][2..]));
+        var before = LastNotice();
+
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var modules = scope.ServiceProvider.GetRequiredService<IModuleRepository>();
+            async Task<Module> ModuleAsync(string key) => (await modules.GetByKeyAsync(key, includeChildren: true, default))!;
+            var watch = db.Set<PermissionGroup>().Single(g => g.Key == "amend-watch").Id;
+            var row = db.Set<RecordAmendment>().Single(a => a.RecordId == order);
+            var workorder = await ModuleAsync(R.Workorder);
+            var dueField = workorder.Blocks.SelectMany(b => b.Fields).Single(f => f.LabelI18n.Resolve("zh-TW") == "交期");
+            var change = new AmendNotice(wos[0], null, null, [new AmendNoticeChange(dueField, "A", "B", AmendInputs.OfLine(due))]);
+            var reopen = new AmendNotice(wos[0], new AmendNoticeReopen(1, AmendInputs.OfLine(qty)), null, []);
+            var notifier = scope.ServiceProvider.GetRequiredService<AmendNotifier>();
+            foreach (var notices in new AmendNotice[][] { [.. Enumerable.Repeat(change, changes), reopen], [change, reopen] })
+                await notifier.NotifyAsync(await ModuleAsync(R.Order), order, await ModuleAsync(R.OrderLine), workorder, notices, [watch], row, default);
+            db.SaveForTests();
+        }
+
+        var sent = _sales.Db(db => db.Set<Notification>().Where(n => n.Kind == NoticeKind && n.Id > before).OrderBy(n => n.Id).ToList())
+            .GroupBy(n => n.UserId).ToDictionary(g => g.Key, g => g.Select(LinesOf).ToList());
+        var wo = TitleOf(wos[0]);
+        string item = $"{wo}（）：交期 A → B", named = $"#1 原工令 {wo} 已取消，需重新開立";
+        List<string> Listed(IEnumerable<string> all) => all.Count() > 20 ? [.. all.Take(20), $"…共 {all.Count()} 筆"] : [.. all];
+        var general = Enumerable.Repeat(item, changes);
+        sent["full"][0].Should().Equal(Listed(general.Append(named)));
+        sent["full"][1].Should().Equal(item, named);
+        sent["source-qty-input"][0].Should().Equal(Listed(general).Append(HiddenChange));
+        sent["source-qty-input"][1].Should().Equal(item);
+    }
+
+    private static List<string> LinesOf(Notification n) =>
+        JsonDocument.Parse(n.DataJson!).RootElement.GetProperty("lines").EnumerateArray().Select(x => x.GetString()!).ToList();
+
+    /// <summary>實際走變更再確認：第一列要重新開立，其餘 20 列改交期，看不到數量的人兩種都收得到。</summary>
+    [Fact]
+    public async Task Notice_Reopen_HiddenHint_WithTwentyChangedWorkorders()   // #618
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(Enumerable.Repeat(1m, 21).ToArray());
+        await AmendAsync(order, Qty(lines[0], 0));
+        foreach (var wo in wos.Skip(1)) await ReleaseAsync(wo);
+        WatchAs(new[] { "full", "source-qty-input" }.Select(k => (k, Audiences[k])));
+        await AmendAsync(order, [Qty(lines[0], 5), .. lines.Skip(1).Select(l => (l, new Dictionary<string, object?> { ["交期"] = "2030-04-15" }))]);
+
+        var got = NoticesByUser();
+        got["full"].Lines.Should().HaveCount(21).And.StartWith($"#1 原工令 {TitleOf(wos[0])} 已取消，需重新開立").And.EndWith("…共 21 筆");
+        got["source-qty-input"].Lines.Should().HaveCount(21).And.EndWith(HiddenChange);
+        got["source-qty-input"].Lines.Take(20).Should().OnlyContain(l => l.EndsWith("（已發放）：交期 2030-03-01 → 2030-04-15"));
+    }
+
     /// <summary>下游模組的 program 停用：和沒有讀取權一樣，不放行。來源的 program 停用時連變更都送不出去，沒有這種通知。</summary>
     [Fact]
     public async Task Notice_TargetProgramInactive_TreatedAsUnreadable()
