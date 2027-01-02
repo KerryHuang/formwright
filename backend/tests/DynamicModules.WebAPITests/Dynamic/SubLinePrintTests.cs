@@ -11,6 +11,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// s2g5 C-05：列印範本列出子表列。明細迴圈裡再放一層子表迴圈（最多兩層）；子表的讀取權與欄位可見性取自最上層表頭，
 /// 隱藏的子表欄位輸出空字串。沿用 <see cref="SubLineCoreTests.Package"/> 的臨時套件（單據 → 明細 → 分配），不開任何內建積木包。
 /// </summary>
+[Trait("Category", "Postgres")]
 public sealed class SubLinePrintTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -96,6 +97,7 @@ public sealed class SubLinePrintTests(Xunit.Abstractions.ITestOutputHelper outpu
         var (small, _) = await PrintAsync(first);
         var (large, html) = await PrintAsync(second);
 
+        small.Should().BeGreaterThan(0, "量不到查詢時，前後相等沒有意義");
         large.Should().Be(small, "查詢次數和明細列數無關");
         var text = System.Text.RegularExpressions.Regex.Replace(html, @"\.000\b|\.0+\b", "");
         text.Should().Contain(string.Concat(Enumerable.Range(1, 6).Select(n => $"<p>[{n} 品{n}]</p><i>(1:S{n}={n})</i>")));
@@ -103,11 +105,13 @@ public sealed class SubLinePrintTests(Xunit.Abstractions.ITestOutputHelper outpu
         async Task<(int Count, string Html)> PrintAsync(long id)
         {
             _reads.Sql.Clear();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var page = await _admin.GetAsync($"{Base}/records/{id}/print/doc-lots");
+            watch.Stop();
             var count = _reads.Sql.Count;
             var content = await page.Content.ReadAsStringAsync();
             page.StatusCode.Should().Be(HttpStatusCode.OK, content);
-            output.WriteLine($"{id}: {count} 個查詢\n{_reads.Summary()}");
+            output.WriteLine($"{id}: {count} 個查詢，{watch.ElapsedMilliseconds} ms\n{_reads.Summary()}");
             return (count, content);
         }
     }

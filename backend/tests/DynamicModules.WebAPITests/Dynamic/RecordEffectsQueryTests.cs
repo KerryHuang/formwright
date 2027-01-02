@@ -54,10 +54,12 @@ public sealed class RecordEffectsQueryTests(ITestOutputHelper output)
         async Task<(int Count, List<string> Kinds)> EffectsAsync(long id)
         {
             reads.Sql.Clear();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var res = await admin.GetAsync($"{Base}/records/{id}/effects");
+            watch.Stop();
             var count = reads.Sql.Count;
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-            output.WriteLine($"{id}: {count} 個查詢\n{reads.Summary()}");
+            output.WriteLine($"{id}: {count} 個查詢，{watch.ElapsedMilliseconds} ms\n{reads.Summary()}");
             var items = (await JsonOf(res)).GetProperty("items").EnumerateArray().ToList();
             return (count, items.Select(x => $"{x.GetProperty("targetRecordId").GetInt64()}:{x.GetProperty("kind").GetString()}").ToList());
         }
@@ -65,6 +67,7 @@ public sealed class RecordEffectsQueryTests(ITestOutputHelper output)
         var (small, smallKinds) = await EffectsAsync(ids[0]);
         var (large, largeKinds) = await EffectsAsync(ids[1]);
 
+        small.Should().BeGreaterThan(0, "量不到查詢時，前後相等沒有意義");
         large.Should().Be(small, "查詢次數和事實筆數無關");
         smallKinds.Should().Equal($"{ids[2]}:create", $"{ids[3]}:reverse");
         largeKinds.Should().Equal(ids.Skip(4).Select((id, i) => $"{id}:{(i % 2 == 1 ? "reverse" : "create")}"));
