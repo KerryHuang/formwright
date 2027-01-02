@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
@@ -98,29 +99,34 @@ public sealed class PeriodLockBackstopStage(
                     if (!PeriodLockRules.Touches(b, a, group.LockedThrough, e.Kind == JournalKind.Added)) continue;
                     if (!Violates(e, module, field.Key, manualTrace)) continue;
                     var date = PeriodLockRules.IsLocked(b, group.LockedThrough) ? b!.Value : a!.Value;
-                    var visible = await audience.OfOperator(module, e).SeesAsync(field, ct);
-                    return Reject(e, group, module, e.Kind == JournalKind.Added
-                        ? PeriodLockMessages.DateLocked(field, date, group, visible) : PeriodLockMessages.RecordLocked(field, date, group, visible));
+                    return await RejectAsync(e, group, module, audience.OfOperator(module, e), field, e.Kind == JournalKind.Added
+                        ? PeriodLockMessages.DateLocked(field, date, group) : PeriodLockMessages.RecordLocked(field, date, group), ct);
                 }
                 continue;
             }
 
             // 明細列：寫入前後兩個表頭（換表頭時兩邊都算），各自看最上層表頭寫入前後的值
-            foreach (var (headerValues, _) in await RootValuesAsync(e, module, latest, ModuleOf, ct))
+            foreach (var (headerValues, headerId) in await RootValuesAsync(e, module, latest, ModuleOf, ct))
                 foreach (var (group, member) in await index.MembershipsAsync(root.Id, ct))
                 {
                     if (PeriodLockIndex.FieldOf(root, member.DateFieldId) is not { } field
                         || !PeriodLockRules.IsLocked(PeriodLockRules.DateOf(field, headerValues, index.BusinessOffset), group.LockedThrough)
                         || !Violates(e, module, null, manualTrace)) continue;
-                    return Reject(e, group, module, PeriodLockMessages.HeaderLocked(root.NameI18n, group));
+                    var reading = latest.TryGetValue(headerId, out var header) ? audience.OfOperator(root, header) : audience.OfOperator(root, headerId);
+                    return await RejectAsync(e, group, module, reading, field, PeriodLockMessages.HeaderLocked(root.NameI18n, group), ct);
                 }
         }
         return null;
     }
 
-    /// <summary>輸入界線以前的是這次請求自己的寫入（含轉換、匯入、簽核動作），之後是事件效果（訊息指出連動寫入的模組）。</summary>
-    private ServiceResult Reject(JournalEntry e, PeriodLockGroup group, Module module, MessageRef direct) =>
-        ServiceResult.Conflict(e.Seq > journal.InputSeqEnd ? PeriodLockMessages.EffectBlocked(group, module.NameI18n) : direct, PeriodLockGuard.Code);
+    /// <summary>
+    /// 輸入界線以前的是這次請求自己的寫入（含轉換、匯入、簽核動作），之後是事件效果（訊息指出連動寫入的模組）。
+    /// 看不到依據日期欄位的人兩種都只得到通用結果（#637）。
+    /// </summary>
+    private async Task<ServiceResult> RejectAsync(
+        JournalEntry e, PeriodLockGroup group, Module module, References.ErrorReader reading, Field dateField, MessageRef direct, CancellationToken ct) =>
+        !await reading.SeesAsync(dateField, ct) ? HiddenReason.Conflict()
+        : ServiceResult.Conflict(e.Seq > journal.InputSeqEnd ? PeriodLockMessages.EffectBlocked(group, module.NameI18n) : direct, PeriodLockGuard.Code);
 
     /// <summary>
     /// 新增、軟刪除，或逐筆看原始日誌：非靜默、非自動轉移狀態的項目改了計算欄位以外的值。

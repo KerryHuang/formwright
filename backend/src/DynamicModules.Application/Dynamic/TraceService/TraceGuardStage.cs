@@ -80,6 +80,7 @@ public sealed class TraceGuardStage(
         var row = new Record { Id = e.RecordId, ModuleId = e.ModuleId, ValuesJson = e.BeforeValues! };
         var live = (await graph.DownstreamAsync(row, module, ct)).Where(d => !d.Cancelled).ToList();
         if (live.Count == 0) return null;
+        if (!await audience.OfOperator(module, e).SeesAsync(field, ct)) return HiddenReason.Conflict();
         var seq = 0;
         if (ConversionLedger.NumberOf(before, parent.Key) is { } headerId)
         {
@@ -87,7 +88,7 @@ public sealed class TraceGuardStage(
                 .Select(r => r.Id).Append(e.RecordId).Distinct().Order().ToList();
             seq = ids.IndexOf(e.RecordId) + 1;
         }
-        return ServiceResult.Conflict(await messages.LineFieldLockedAsync(seq, live, await audience.OfOperator(module, e).LabelAsync(field, ct), ct), MessageText.TracedLineFieldLocked);
+        return ServiceResult.Conflict(await messages.LineFieldLockedAsync(seq, live, field.LabelI18n, ct), MessageText.TracedLineFieldLocked);
     }
 
     private async Task<ServiceResult?> CancelledAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after, CancellationToken ct)

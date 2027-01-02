@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Visibility;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -51,22 +52,16 @@ public sealed class ReferenceLockStage(
                 {
                     if (LockedTransition(field, transitions, before, after) is not { } locked) continue;
                     if (await ReferencingAsync(module!, field, e.RecordId, ct) is not { } hit) continue;
-                    var recordTitle = await TitleAsync(e.RecordId, ct);
-                    var reading = audience.OfOperator(module!, e);
-                    // 選項名稱就是欄位的值：看不到欄位時改用整欄鎖住的說法，錯誤代碼不變（#637）
-                    if (!await reading.SeesAsync(field, ct))
-                        return ServiceResult.Conflict(
-                            MessageRef.Of(MessageText.FieldLockedByReference, recordTitle, await ModuleLabelAsync(hit.Module, ct), await reading.LabelAsync(field, ct)),
-                            MessageText.TransitionLockedByReference);
+                    if (!await audience.OfOperator(module!, e).SeesAsync(field, ct)) return HiddenReason.Conflict();   // 看不到欄位就不說是參照鎖（#637）
                     var toLabel = (object?)field.Options.FirstOrDefault(o => o.Id == locked.To)?.LabelI18n ?? locked.To.ToString(CultureInfo.InvariantCulture);
                     return ServiceResult.Conflict(
-                        MessageRef.Of(MessageText.TransitionLockedByReference, recordTitle, await ReferencingLabelAsync(hit.Module, hit.RecordId, ct), toLabel),
+                        MessageRef.Of(MessageText.TransitionLockedByReference, await TitleAsync(e.RecordId, ct), await ReferencingLabelAsync(hit.Module, hit.RecordId, ct), toLabel),
                         MessageText.TransitionLockedByReference);
                 }
                 if (await ReferencingModuleAsync(module!, field, e.RecordId, ct) is not { } referencing) continue;
-                var title = await TitleAsync(e.RecordId, ct);
+                if (!await audience.OfOperator(module!, e).SeesAsync(field, ct)) return HiddenReason.Conflict();
                 return ServiceResult.Conflict(
-                    MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(referencing, ct), await audience.OfOperator(module!, e).LabelAsync(field, ct)),
+                    MessageRef.Of(MessageText.FieldLockedByReference, await TitleAsync(e.RecordId, ct), await ModuleLabelAsync(referencing, ct), field.LabelI18n),
                     MessageText.FieldLockedByReference);
             }
         }
@@ -101,9 +96,10 @@ public sealed class ReferenceLockStage(
                 return ServiceResult.Conflict(
                     MessageRef.Of(MessageText.LookupRowInUse, title, await ModuleLabelAsync(host, ct)), MessageText.LookupRowInUse);
             var source = await modules.GetByIdAsync(e.ModuleId, includeChildren: true, ct);
-            var label = await audience.OfOperator(source!, e).LabelAsync(source!.Blocks.SelectMany(b => b.Fields).First(f => f.Id == changed), ct);
+            var used = source!.Blocks.SelectMany(b => b.Fields).First(f => f.Id == changed);
+            if (!await audience.OfOperator(source, e).SeesAsync(used, ct)) return HiddenReason.Conflict();
             return ServiceResult.Conflict(
-                MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(host, ct), label),
+                MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(host, ct), used.LabelI18n),
                 MessageText.FieldLockedByReference);
         }
         return null;

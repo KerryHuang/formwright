@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.ConversionService;
@@ -313,6 +314,18 @@ internal static class VisibilityTestKit
         ModuleId = db.Set<Module>().Single(m => m.Key == moduleKey).Id, GroupId = db.Set<PermissionGroup>().Single(g => g.Key == groupKey).Id, Scope = DataScope.Own
     }));
 
+    /// <summary>這個人對模組讀取只到本人、其他動作照全部（可以改到自己讀不到的記錄）。</summary>
+    public static void ReadOwnOnly(TestApp app, string moduleKey, string userId) => Db(app, db =>
+    {
+        var moduleId = db.Set<Module>().Single(m => m.Key == moduleKey).Id;
+        foreach (var groupId in db.Set<UserGroupMapping>().Where(g => g.UserId == userId).Select(g => g.GroupId).ToList())
+            foreach (var action in Enum.GetValues<PermissionAction>())
+                db.Set<ModuleActionScope>().Add(new ModuleActionScope
+                {
+                    ModuleId = moduleId, GroupId = groupId, Action = action, Scope = action == PermissionAction.Read ? DataScope.Own : DataScope.All
+                });
+    });
+
     /// <summary>直接改庫把記錄的主體改成某個人。</summary>
     public static void OwnedBy(TestApp app, string userId, params long[] ids) => Db(app, db =>
     {
@@ -328,6 +341,20 @@ internal static class VisibilityTestKit
         else values[key] = value;
         row.ValuesJson = values.ToJsonString();
     });
+
+    /// <summary>看不到原因時的通用結果（vg1 設計 §5.4）：狀態碼與整個本文，沒有代碼、參數、欄位鍵與附加資料。</summary>
+    public const string GenericConflict = """409 {"message":"此記錄目前不可修改"}""";
+
+    public static async Task ShouldBeGenericAsync(HttpResponseMessage res, string because = "") =>
+        (await OutcomeAsync(res)).Should().Be(GenericConflict, because);
+
+    /// <summary>同 <see cref="GenericConflict"/>，給直接跑寫入階段的測試。</summary>
+    public static void ShouldBeGeneric(ServiceResult? result)
+    {
+        result.Should().NotBeNull();
+        (result!.IsSuccess, result.IsConflict, result.MessageKey, result.Code, result.Params, result.Data, result.Errors.Count)
+            .Should().Be((false, true, MessageText.RecordReadOnly, null, null, null, 0), result.Message);
+    }
 
     /// <summary>狀態碼加整個本文（去掉 traceId），比對「改隱藏值前後回應一致」。</summary>
     public static async Task<string> OutcomeAsync(HttpResponseMessage res)

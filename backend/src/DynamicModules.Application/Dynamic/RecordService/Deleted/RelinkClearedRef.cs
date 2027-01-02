@@ -55,7 +55,7 @@ public sealed class RelinkClearedRefHandler(
         if (await factLock.IsFrozenAsync(header.Id, ct)) return ServiceResult.Conflict(EventFactLock.EditMessage);
         if (headerModule.Workflow is { } wf && wf.IsLocked(headerValues)) return ServiceResult.Conflict(MessageRef.Of(MessageText.RecordReadOnly));
         if ((await locks.FrozenAsync(module, ct)).TryGetValue(field.Id, out var owner)) return ServiceResult.Conflict(FrozenFieldException.MessageOf(field, owner));
-        if (await periodLock.RejectLockedAsync(module, before, input, ct) is { } periodLocked) return periodLocked;
+        if (await periodLock.RejectLockedAsync(module, record.Id, before, input, ct) is { } periodLocked) return periodLocked;
 
         var values = new Dictionary<string, JsonElement?>(before) { [field.Key] = value };
         record.ValuesJson = RecordValueProcessor.Serialize(values);

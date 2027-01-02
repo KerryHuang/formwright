@@ -73,14 +73,15 @@ public sealed class PeriodLockIndex(
 
     /// <summary>
     /// 記錄（含明細，明細看最上層表頭目前保存的值）是否已鎖定。明細列的表頭找不到時回 null（沒有期間）。
-    /// 回傳 (命中的組, 表頭模組)：表頭模組是明細才有。
+    /// 回傳 (命中的組, 最上層表頭)：表頭是明細才有。
     /// </summary>
-    public async Task<(PeriodLockHit Hit, Module? Header)?> RecordHitAsync(Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
+    public async Task<(PeriodLockHit Hit, (Module Module, long RecordId)? Header)?> RecordHitAsync(Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
     {
         if (!ModuleRelations.IsDetail(module))
             return await HitAsync(module, values, ct) is { } own ? (own, null) : null;
         var current = module;
         var currentValues = values;
+        var rootId = 0L;
         // 明細的明細最多兩層（s2g5 C-05）；防呆上限避免壞資料造成無窮迴圈
         for (var depth = 0; depth < 5 && ModuleRelations.DetailFieldOf(current) is { } parentField; depth++)
         {
@@ -88,10 +89,10 @@ public sealed class PeriodLockIndex(
                 || await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is not { } parent
                 || HeaderIdOf(currentValues, parentField.Key) is not { } headerId
                 || await records.GetAsync(headerId, ct) is not { } header) return null;
-            current = parent;
+            (current, rootId) = (parent, headerId);
             currentValues = RecordValueProcessor.Parse(header.ValuesJson);
         }
-        return ModuleRelations.IsDetail(current) ? null : await HitAsync(current, currentValues, ct) is { } hit ? (hit, current) : null;
+        return ModuleRelations.IsDetail(current) ? null : await HitAsync(current, currentValues, ct) is { } hit ? (hit, (current, rootId)) : null;
     }
 
     /// <summary>最上層表頭模組（自己不是明細就是自己）；鏈斷掉回 null。</summary>

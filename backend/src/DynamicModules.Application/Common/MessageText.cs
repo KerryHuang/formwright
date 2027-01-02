@@ -29,7 +29,7 @@ public static class MessageText
         RefParentTargetInvalid = nameof(RefParentTargetInvalid), RefParentTargetMismatch = nameof(RefParentTargetMismatch),
         RefParentCycle = nameof(RefParentCycle), RefParentMismatch = nameof(RefParentMismatch), RefParentBroken = nameof(RefParentBroken),
         RefParentMismatchUnnamed = nameof(RefParentMismatchUnnamed), RefParentMismatchHidden = nameof(RefParentMismatchHidden),
-        RefParentBrokenHidden = nameof(RefParentBrokenHidden), HiddenFieldName = nameof(HiddenFieldName),
+        RefParentBrokenHidden = nameof(RefParentBrokenHidden),
         // 轉換提示：複製來的下層參照不屬於本單上層，留白建立
         ConvertParentDropped = nameof(ConvertParentDropped), ConvertParentDroppedUnnamed = nameof(ConvertParentDroppedUnnamed),
         // 轉換提示：複製來的參照值不符參照守衛，留白建立（#178）
@@ -383,8 +383,6 @@ public static class MessageText
         // s3b1 期間鎖定
         PeriodLockDateLocked = nameof(PeriodLockDateLocked),
         PeriodLockRecordLocked = nameof(PeriodLockRecordLocked),
-        PeriodLockDateLockedHidden = nameof(PeriodLockDateLockedHidden),
-        PeriodLockRecordLockedHidden = nameof(PeriodLockRecordLockedHidden),
         PeriodLockHeaderLocked = nameof(PeriodLockHeaderLocked),
         PeriodLockEffectBlocked = nameof(PeriodLockEffectBlocked),
         PeriodLockOpenRecords = nameof(PeriodLockOpenRecords),
@@ -956,10 +954,6 @@ public static class MessageText
             "A parent filter is no longer valid; contact your system administrator",
             "การตั้งค่าตัวกรองตามฟิลด์หลักของฟิลด์หนึ่งใช้ไม่ได้แล้ว โปรดติดต่อผู้ดูแลระบบ",
             "Có thiết lập bộ lọc theo trường cha không còn hợp lệ, hãy liên hệ quản trị viên"),
-        // #637：守衛訊息裡看不到的欄位，代替欄位名稱
-        [HiddenFieldName] = ("沒有權限查看的欄位", "a field you do not have permission to view",
-            "ฟิลด์ที่คุณไม่มีสิทธิ์ดู",
-            "trường bạn không có quyền xem"),
         [ConvertParentDropped] = ("{0}{1}已不屬於{2}，沒有帶到{3}", "{0} {1} no longer belongs to {2}, so it was not carried over to {3}",
             "{0} {1} ไม่ได้อยู่ภายใต้ {2} แล้ว จึงไม่ได้นำไปใส่ใน{3}", "{0} {1} không còn thuộc {2} nên không được chuyển sang {3}"),
         [ConvertParentDroppedUnnamed] = ("有一個欄位的值已不屬於本單的上層，沒有帶到{0}",
@@ -3615,12 +3609,6 @@ public static class MessageText
         [PeriodLockRecordLocked] = ("這筆記錄的{0}是 {1}，所屬期間已鎖定（{2}，鎖定至 {3}），不能修改、刪除或改狀態", "This record's {0} is {1} and its period is locked ({2}, locked through {3}); it cannot be edited, deleted, or change status",
             "{0} ของรายการนี้คือ {1} และงวดของรายการถูกล็อกแล้ว ({2} ล็อกถึง {3}) แก้ไข ลบ หรือเปลี่ยนสถานะไม่ได้",
             "{0} của bản ghi này là {1}, kỳ của bản ghi đã khóa ({2}, khóa đến {3}), không thể sửa, xóa hoặc đổi trạng thái"),
-        [PeriodLockDateLockedHidden] = ("日期在已鎖定的期間（{0}，鎖定至 {1}），不能新增或改到這個日期", "The date is in a locked period ({0}, locked through {1}); records cannot be added or moved to this date",
-            "วันที่อยู่ในงวดที่ล็อกแล้ว ({0} ล็อกถึง {1}) เพิ่มหรือเปลี่ยนมาเป็นวันที่นี้ไม่ได้",
-            "Ngày thuộc kỳ đã khóa ({0}, khóa đến {1}), không thể thêm hoặc đổi sang ngày này"),
-        [PeriodLockRecordLockedHidden] = ("這筆記錄所屬期間已鎖定（{0}，鎖定至 {1}），不能修改、刪除或改狀態", "The period of this record is locked ({0}, locked through {1}); it cannot be edited, deleted, or change status",
-            "งวดของรายการนี้ถูกล็อกแล้ว ({0} ล็อกถึง {1}) แก้ไข ลบ หรือเปลี่ยนสถานะไม่ได้",
-            "Kỳ của bản ghi này đã khóa ({0}, khóa đến {1}), không thể sửa, xóa hoặc đổi trạng thái"),
         [PeriodLockHeaderLocked] = ("「{0}」的期間已鎖定（{1}，鎖定至 {2}），不能新增、修改或刪除明細", "The period of \"{0}\" is locked ({1}, locked through {2}); detail rows cannot be added, edited, or deleted",
             "งวดของ \"{0}\" ถูกล็อกแล้ว ({1} ล็อกถึง {2}) เพิ่ม แก้ไข หรือลบรายการย่อยไม่ได้",
             "Kỳ của \"{0}\" đã khóa ({1}, khóa đến {2}), không thể thêm, sửa hoặc xóa dòng chi tiết"),

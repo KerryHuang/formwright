@@ -67,7 +67,7 @@ public sealed class RestoreChecks(
         if (module.Workflow is { } wf && wf.IsLocked(values) && !wf.IsCancelled(values))
             return ServiceResult.Conflict(MessageRef.Of(
                 await stateEdit.StatusVisibleAsync(module, root, ct) ? MessageText.RestoreStateLocked : MessageText.RecordReadOnly));
-        return await periodLock.RejectLockedAsync(module, values, null, ct);
+        return await periodLock.RejectLockedAsync(module, root.Id, values, null, ct);
     }
 
     /// <summary>

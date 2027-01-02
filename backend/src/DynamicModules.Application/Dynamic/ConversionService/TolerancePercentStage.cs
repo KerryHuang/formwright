@@ -53,7 +53,7 @@ public class TolerancePercentStage(IWriteJournal journal, IModuleRepository modu
                 if (!ConversionTolerance.IsValid(value))
                     return await audience.OfOperator(touched[entry.ModuleId], entry).SeesAsync(f, ct)
                         ? ServiceResult.Invalid(f.Key, MessageRef.Of(MessageText.TolerancePercentOutOfRange, f.LabelI18n, ConversionTolerance.MaxPercent))
-                        : HiddenReason.Invalid();
+                        : HiddenReason.Conflict();
             }
         }
         return null;

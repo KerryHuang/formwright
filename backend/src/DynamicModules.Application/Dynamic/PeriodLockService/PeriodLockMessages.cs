@@ -12,15 +12,11 @@ public static class PeriodLockMessages
 
     private static string Through(PeriodLockGroup g) => g.LockedThrough is { } t ? Iso(t) : "";
 
-    /// <param name="visible">收到訊息的人看得到依據日期欄位；看不到就不說欄位名稱與日期（#637）。</param>
-    public static MessageRef DateLocked(Field field, DateOnly date, PeriodLockGroup g, bool visible) => visible
-        ? MessageRef.Of(MessageText.PeriodLockDateLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g))
-        : MessageRef.Of(MessageText.PeriodLockDateLockedHidden, g.NameI18n, Through(g));
+    public static MessageRef DateLocked(Field field, DateOnly date, PeriodLockGroup g) =>
+        MessageRef.Of(MessageText.PeriodLockDateLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g));
 
-    /// <param name="visible">同 <see cref="DateLocked"/>。</param>
-    public static MessageRef RecordLocked(Field field, DateOnly date, PeriodLockGroup g, bool visible) => visible
-        ? MessageRef.Of(MessageText.PeriodLockRecordLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g))
-        : MessageRef.Of(MessageText.PeriodLockRecordLockedHidden, g.NameI18n, Through(g));
+    public static MessageRef RecordLocked(Field field, DateOnly date, PeriodLockGroup g) =>
+        MessageRef.Of(MessageText.PeriodLockRecordLocked, field.LabelI18n, Iso(date), g.NameI18n, Through(g));
 
     public static MessageRef HeaderLocked(I18nText headerModule, PeriodLockGroup g) =>
         MessageRef.Of(MessageText.PeriodLockHeaderLocked, headerModule, g.NameI18n, Through(g));

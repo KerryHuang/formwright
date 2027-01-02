@@ -26,7 +26,6 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
 {
     private const string SecretNote = "祕密換算備註";
     private const string SecretThing = "祕密品項名稱";
-    private const string HiddenField = "沒有權限查看的欄位";
 
     private static async Task<string> BodyAsync(HttpResponseMessage res, HttpStatusCode expected)
     {
@@ -180,11 +179,15 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
 
         var res = await SetStatusAsync(L.Doc, id, "cancelled", access == "admin" ? Admin : App.AsUser("sales01"));
 
-        var message = Message(await BodyAsync(res, HttpStatusCode.Conflict));
-        // #637：看不到那列（讀不到模組、資料範圍外）的人連欄位名稱也不收到
-        message.Should().Contain($"已經被「log」使用，不能改「{(access is "noRead" or "outOfScope" ? HiddenField : "thing")}」");
-        if (showsTitle) message.Should().Contain($"「{SecretNote}」");
-        else message.Should().NotContain(SecretNote).And.Contain($"「{rate}」");
+        // #637：看不到那列（讀不到模組、資料範圍外）的人只收到通用結果，連誰在用它也不說
+        if (access is "noRead" or "outOfScope") await VisibilityTestKit.ShouldBeGenericAsync(res);
+        else
+        {
+            var message = Message(await BodyAsync(res, HttpStatusCode.Conflict));
+            message.Should().Contain("已經被「log」使用，不能改「thing」");
+            if (showsTitle) message.Should().Contain($"「{SecretNote}」");
+            else message.Should().NotContain(SecretNote).And.Contain($"「{rate}」");
+        }
         var status = await KeyAsync(L.Doc, "status");
         (await RecordAsync(id)).GetProperty("values").GetProperty(status).GetString().Should().Be(await OptionAsync(L.Doc, "status", "posted"));
         var rateThing = await KeyAsync(L.Rate, "thing");
@@ -237,13 +240,14 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
             result = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new ApplyFeedRowRequest(
                 new UpdateRecordRequest(a, new() { [places] = JsonSerializer.SerializeToElement(2) }, rv), null));
 
-        result.IsSuccess.Should().BeFalse();
-        var message = result.Message!;
-        message.Should().Contain($"不能改「{(titleVisible ? "places" : HiddenField)}」");
-        message.Should().Contain(titleVisible ? SecretThing : $"「{a}」");
-        if (!titleVisible) message.Should().NotContain(SecretThing);
-        if (moduleVisible) message.Should().Contain("「thing」");
-        else message.Should().NotContain("「thing」").And.Contain("「其他記錄」");
+        if (!titleVisible) VisibilityTestKit.ShouldBeGeneric(result);
+        else
+        {
+            var message = result.Message!;
+            message.Should().Contain("不能改「places」").And.Contain(SecretThing);
+            if (moduleVisible) message.Should().Contain("「thing」");
+            else message.Should().NotContain("「thing」").And.Contain("「其他記錄」");
+        }
         (await RecordAsync(a)).GetProperty("values").GetProperty(places).GetInt32().Should().Be(0);
     }
 
@@ -278,15 +282,13 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
 
         var res = await SetStatusAsync(L.Doc, id, "cancelled", access == "admin" ? Admin : App.AsUser("sales01"));
 
-        var message = Message(await BodyAsync(res, HttpStatusCode.Conflict));
-        message.Should().Contain($"不能改「{(visible ? "baseMeasure" : HiddenField)}」");
-        if (visible) message.Should().Contain($"「{SecretThing}」").And.Contain("「log」");
-        else message.Should().NotContain(SecretThing).And.Contain($"「{thing}」").And.Contain("「其他記錄」").And.NotContain("「log」");
+        if (!visible) await VisibilityTestKit.ShouldBeGenericAsync(res);
+        else Message(await BodyAsync(res, HttpStatusCode.Conflict)).Should().Contain("不能改「baseMeasure」").And.Contain($"「{SecretThing}」").And.Contain("「log」");
         var baseMeasure = await KeyAsync(L.Thing, "baseMeasure");
         (await RecordAsync(thing)).GetProperty("values").GetProperty(baseMeasure).ToString().Should().Be(a.ToString(), "事件目標整筆回滾");
     }
 
-    /// <summary>#637：改到的是操作者看不到的欄位時，訊息不說欄位名稱；標題與使用它的模組照各自的權限。</summary>
+    /// <summary>#637：改到的是操作者看不到的欄位時，只收到通用結果。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -300,9 +302,8 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         if (!visible) await HideFromSalesAsync(L.Measure, "places");
         var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, L.Measure, long.Parse(places[2..]), 2);
 
-        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), a), HttpStatusCode.Conflict));
-
-        message.Should().Be($"「{SecretThing}」已經被「thing」使用，不能改「{(visible ? "places" : HiddenField)}」");
+        (await VisibilityTestKit.OutcomeAsync(await touch(App.AsUser("sales01"), a))).Should().Be(visible
+            ? $$"""409 {"message":"「{{SecretThing}}」已經被「thing」使用，不能改「places」","code":"FieldLockedByReference"}""" : VisibilityTestKit.GenericConflict);
     }
 
     /// <summary>#637：同上，用過的查表列。</summary>
@@ -321,12 +322,11 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         if (!visible) await HideFromSalesAsync(L.Rate, "thing");
         var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, L.Rate, long.Parse((await KeyAsync(L.Rate, "thing"))[2..]), y);
 
-        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), rate), HttpStatusCode.Conflict));
-
-        message.Should().Be($"「{SecretNote}」已經被「log」使用，不能改「{(visible ? "thing" : HiddenField)}」");
+        (await VisibilityTestKit.OutcomeAsync(await touch(App.AsUser("sales01"), rate))).Should().Be(visible
+            ? $$"""409 {"message":"「{{SecretNote}}」已經被「log」使用，不能改「thing」","code":"FieldLockedByReference"}""" : VisibilityTestKit.GenericConflict);
     }
 
-    /// <summary>#637：只鎖轉移時訊息說的是選項名稱；看不到狀態欄位的人不收到。</summary>
+    /// <summary>#637：只鎖轉移時訊息說的是選項名稱；看不到狀態欄位的人只收到通用結果。</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -343,10 +343,10 @@ public sealed class ReferenceLockTitleTests : PartnerEventTestKit
         if (!visible) await HideFromSalesAsync(S.Plan, "status");
         var touch = await VisibilityTestKit.UpdateEventAsync(App, Admin, S.Plan, long.Parse(status[2..]), await OptionAsync(S.Plan, "status", "草稿"));
 
-        var message = Message(await BodyAsync(await touch(App.AsUser("sales01"), plan), HttpStatusCode.Conflict));
-
-        message.Should().StartWith("「V1」已經被");
-        if (visible) message.Should().Contain("不能改成「草稿」");
-        else message.Should().NotContain("草稿").And.Contain($"不能改「{HiddenField}」");
+        var res = await touch(App.AsUser("sales01"), plan);
+        if (!visible) { await VisibilityTestKit.ShouldBeGenericAsync(res); return; }
+        var body = await BodyAsync(res, HttpStatusCode.Conflict);
+        Message(body).Should().StartWith("「V1」已經被").And.Contain("不能改成「草稿」");
+        body.Should().Contain("TransitionLockedByReference");
     }
 }

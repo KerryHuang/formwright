@@ -28,23 +28,5 @@
     "en-US": "The person who started this no longer has permission to generate demo data, so it was stopped and nothing was written",
     "th": "ผู้เริ่มคำสั่งไม่มีสิทธิ์สร้างข้อมูล Demo แล้ว จึงหยุดการทำงานและไม่ได้เขียนข้อมูลใด ๆ",
     "vi": "Người khởi chạy không còn quyền tạo dữ liệu Demo nên đã dừng, chưa ghi dữ liệu nào"
-  },
-  "HiddenFieldName": {
-    "zh-TW": "沒有權限查看的欄位",
-    "en-US": "a field you do not have permission to view",
-    "th": "ฟิลด์ที่คุณไม่มีสิทธิ์ดู",
-    "vi": "trường bạn không có quyền xem"
-  },
-  "PeriodLockDateLockedHidden": {
-    "zh-TW": "日期在已鎖定的期間（{0}，鎖定至 {1}），不能新增或改到這個日期",
-    "en-US": "The date is in a locked period ({0}, locked through {1}); records cannot be added or moved to this date",
-    "th": "วันที่อยู่ในงวดที่ล็อกแล้ว ({0} ล็อกถึง {1}) เพิ่มหรือเปลี่ยนมาเป็นวันที่นี้ไม่ได้",
-    "vi": "Ngày thuộc kỳ đã khóa ({0}, khóa đến {1}), không thể thêm hoặc đổi sang ngày này"
-  },
-  "PeriodLockRecordLockedHidden": {
-    "zh-TW": "這筆記錄所屬期間已鎖定（{0}，鎖定至 {1}），不能修改、刪除或改狀態",
-    "en-US": "The period of this record is locked ({0}, locked through {1}); it cannot be edited, deleted, or change status",
-    "th": "งวดของรายการนี้ถูกล็อกแล้ว ({0} ล็อกถึง {1}) แก้ไข ลบ หรือเปลี่ยนสถานะไม่ได้",
-    "vi": "Kỳ của bản ghi này đã khóa ({0}, khóa đến {1}), không thể sửa, xóa hoặc đổi trạng thái"
   }
 }

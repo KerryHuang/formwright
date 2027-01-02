@@ -80,7 +80,7 @@ public sealed class AttachmentUploadGate(
         if ((!AmendService.AmendGate.IsAmending(module.Workflow, previous) && await factLock.IsFrozenAsync(record.Id, ct)) || await ledgerGate.IsLedgerAsync(module, ct))
             return (ServiceResult.Conflict(MessageRef.Of(MessageText.AttachmentPosted)), null);
         // 所屬期間已鎖定（s3b 設計 §4.4）：收檔前 409
-        if (await periodLock.RejectLockedAsync(module, previous, null, ct) is { } periodLocked) return (periodLocked, null);
+        if (await periodLock.RejectLockedAsync(module, record.Id, previous, null, ct) is { } periodLocked) return (periodLocked, null);
         if (!RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, today)(field))
             return (ServiceResult.Invalid(field.Key, "此欄位目前不可修改"), null);
 

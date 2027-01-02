@@ -55,9 +55,5 @@ public sealed class ErrorReader
     public async Task<bool> SeesAsync(Field field, CancellationToken ct) =>
         _perms?.CanSee(field) != false && (_look is null || await SeenAsync(ct) is { } seen && seen(field));
 
-    /// <summary>訊息裡的欄位名稱；看不到時是不透露名稱的替代字（#637）。</summary>
-    public async Task<object> LabelAsync(Field field, CancellationToken ct) =>
-        await SeesAsync(field, ct) ? field.LabelI18n : MessageRef.Of(MessageText.HiddenFieldName);
-
     private Task<Func<Field, bool>?> SeenAsync(CancellationToken ct) => _seen ??= _look!(ct);
 }

@@ -80,7 +80,7 @@ public class HeaderSameStage(
                     {
                         var added = merged.Any(e => e.RecordId == id && e.Kind == JournalKind.Added);
                         return await audience.OfOperator(target, added ? null : id).SeesAsync(to, ct)
-                            ? ServiceResult.Invalid(to.Key, MessageRef.Of(MessageText.HeaderSameMismatch, to.LabelI18n)) : HiddenReason.Invalid();
+                            ? ServiceResult.Invalid(to.Key, MessageRef.Of(MessageText.HeaderSameMismatch, to.LabelI18n)) : HiddenReason.Conflict();
                     }
             }
         }
@@ -93,8 +93,9 @@ public class HeaderSameStage(
             if (pairs.FirstOrDefault(p => !Same(before.GetValueOrDefault(p.From.Key), after.GetValueOrDefault(p.From.Key))) is not { From: { } changed }) continue;
             var live = await DownstreamHeadersAsync(c, e.RecordId, target, targetLine, targetParent, sourceParent, ct);
             if (live.Count == 0) continue;
-            return ServiceResult.Conflict(MessageRef.Of(MessageText.HeaderSameLocked,
-                await messages.ListDownstreamAsync(live, ct), await audience.OfOperator(source, e).LabelAsync(changed, ct)), MessageText.HeaderSameLocked);
+            if (!await audience.OfOperator(source, e).SeesAsync(changed, ct)) return HiddenReason.Conflict();
+            return ServiceResult.Conflict(
+                MessageRef.Of(MessageText.HeaderSameLocked, await messages.ListDownstreamAsync(live, ct), changed.LabelI18n), MessageText.HeaderSameLocked);
         }
         return null;
     }

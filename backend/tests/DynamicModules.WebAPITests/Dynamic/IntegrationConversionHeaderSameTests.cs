@@ -139,7 +139,7 @@ public partial class IntegrationConversionTests
     }
 
     /// <summary>
-    /// #637：事件改下游或來源的一致欄位被擋時，業務看不到那個欄位就不收到它的名稱與鍵；狀態碼照舊，看得到的人訊息不變。
+    /// #637：事件改下游或來源的一致欄位被擋時，業務看不到那個欄位就只收到通用結果；看得到的人契約不變。
     /// </summary>
     [Theory]
     [InlineData(true, true)]
@@ -161,11 +161,11 @@ public partial class IntegrationConversionTests
             values = new Dictionary<string, object> { [poke["no"]] = "X-1", [poke[writesTarget ? "doc" : "src"]] = writesTarget ? target : s.Id }
         });
 
+        if (!visible) { await VisibilityTestKit.ShouldBeGenericAsync(res); return; }
         var body = SalesRig.Text(await res.Content.ReadAsStringAsync());
         res.StatusCode.Should().Be(writesTarget ? HttpStatusCode.BadRequest : HttpStatusCode.Conflict, body);
-        if (!writesTarget) body.Should().Contain("已經有下游").And.Contain("HeaderSameLocked");
-        if (visible) body.Should().Contain("memo");
-        else body.Should().NotContain("memo").And.NotContain($"\"{memo}\"")
-            .And.Contain(writesTarget ? "有欄位和本單目前的資料不符，無法存檔" : "沒有權限查看的欄位");
+        body.Should().Contain("memo");
+        if (writesTarget) body.Should().Contain($"\"{memo}\"");
+        else body.Should().Contain("已經有下游").And.Contain("HeaderSameLocked");
     }
 }

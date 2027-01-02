@@ -65,7 +65,7 @@ public class UpdateRecordHandler(
             permitted = permitted.Where(kv => kv.Key != droppedWf.StatusFieldKey).ToDictionary(kv => kv.Key, kv => kv.Value);
         // 期間鎖定第一道（s3b 設計 §4.5）：所屬期間已鎖定的記錄（明細看表頭）不能改；改依據欄位回 400、其餘 409
         var touchesDetails = request.Details?.Values.Any(rows => rows.Count > 0) == true;
-        if (await periodLock.RejectLockedAsync(module, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct, touchesDetails) is { } periodLocked)
+        if (await periodLock.RejectLockedAsync(module, record.Id, RecordValueProcessor.Parse(record.ValuesJson), permitted, ct, touchesDetails) is { } periodLocked)
             return periodLocked;
         amendContext.Reason = request.AmendReason;
         // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
@@ -182,7 +182,7 @@ public class UpdateRecordHandler(
             && changed.Any(k => along.Contains(k) && !annotations.Contains(k)))
             return frozen ? ServiceResult.Conflict(Dynamic.EventService.EventFactLock.EditMessage) : await MixedEditAsync(module, record, ct);
         // 期間鎖定第一道：把日期改進鎖定期間（400，鍵為依據欄位）
-        if (await periodLock.RejectDateChangeAsync(module, values, previous, ct) is { } dateLocked) return dateLocked;
+        if (await periodLock.RejectDateChangeAsync(module, record.Id, values, previous, ct) is { } dateLocked) return dateLocked;
 
         FieldLocks.Restore(module, perms.Frozen, previous, values);   // 生命週期鎖第二道：凍結欄位落地時蓋回舊值
         if (module.Kind != ModuleKind.Extension) record.Title = RecordValueProcessor.TitleOf(module, values, locale.SystemDefault);
